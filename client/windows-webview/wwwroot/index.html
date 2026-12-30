@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BedrockAC 专用客户端</title>
+<style>
+  :root{
+    --bg:#0b1220; --bg2:#0f172a; --card:#131c2e; --card2:#0f1828; --field:#0b1322;
+    --border:#24324b; --border2:#2f4263;
+    --text:#e6edf7; --muted:#8ea0bb; --dim:#64748b;
+    --green:#22c55e; --green-d:#15803d; --blue:#3b82f6; --violet:#8b5cf6;
+    --amber:#fbbf24; --red:#f87171; --cyan:#22d3ee;
+    --radius:14px; --radius-s:10px;
+    --font:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Segoe UI",system-ui,sans-serif;
+    --mono:"Cascadia Mono","JetBrains Mono","Consolas","Microsoft YaHei UI",monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; background:radial-gradient(1200px 600px at 85% -10%, #16305a 0%, transparent 55%),
+                radial-gradient(900px 500px at -10% 110%, #11352f 0%, transparent 50%), var(--bg);
+    color:var(--text); font-family:var(--font); font-size:14px; line-height:1.55;
+    -webkit-font-smoothing:antialiased; overflow:hidden; user-select:none;
+  }
+  input,textarea{user-select:text}
+  ::-webkit-scrollbar{width:10px;height:10px}
+  ::-webkit-scrollbar-thumb{background:#26364f;border-radius:8px;border:2px solid transparent;background-clip:content-box}
+  ::-webkit-scrollbar-thumb:hover{background:#31466a;background-clip:content-box}
+  ::-webkit-scrollbar-track{background:transparent}
+
+  .app{height:100vh;display:flex;flex-direction:column;gap:14px;padding:20px 24px 18px;max-width:1280px;margin:0 auto}
+
+  /* ── 顶栏 ── */
+  .top{display:flex;align-items:center;justify-content:space-between;gap:16px;flex:0 0 auto}
+  .brand{display:flex;align-items:center;gap:14px;min-width:0}
+  .logo{width:46px;height:46px;border-radius:13px;display:grid;place-items:center;flex:0 0 auto;
+        background:linear-gradient(145deg,#1d3a6b,#12233f);border:1px solid #2f4a75;
+        box-shadow:0 8px 24px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.06)}
+  .logo svg{width:26px;height:26px}
+  .brand h1{margin:0;font-size:21px;font-weight:700;letter-spacing:.3px}
+  .brand p{margin:2px 0 0;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ver{flex:0 0 auto;padding:6px 12px;border-radius:999px;border:1px solid var(--border);background:rgba(19,28,46,.7);
+       color:var(--muted);font-size:12px;letter-spacing:.4px}
+  .ver b{color:var(--cyan);font-weight:600}
+
+  /* ── 状态主卡 ── */
+  .hero{flex:0 0 auto;position:relative;display:flex;align-items:center;justify-content:space-between;gap:18px;
+        padding:16px 20px;border-radius:var(--radius);background:linear-gradient(180deg,rgba(23,34,56,.95),rgba(16,25,43,.95));
+        border:1px solid var(--border);overflow:hidden;transition:border-color .25s, box-shadow .25s}
+  .hero::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--dim);transition:background .25s}
+  .hero[data-tone="ok"]{border-color:rgba(34,197,94,.45);box-shadow:0 0 0 1px rgba(34,197,94,.15), 0 10px 34px rgba(21,128,61,.18)}
+  .hero[data-tone="ok"]::before{background:var(--green)}
+  .hero[data-tone="busy"]{border-color:rgba(59,130,246,.45)}
+  .hero[data-tone="busy"]::before{background:var(--blue)}
+  .hero[data-tone="warn"]{border-color:rgba(251,191,36,.5)}
+  .hero[data-tone="warn"]::before{background:var(--amber)}
+  .hero[data-tone="error"]{border-color:rgba(248,113,113,.55)}
+  .hero[data-tone="error"]::before{background:var(--red)}
+
+  .hero-main{display:flex;align-items:center;gap:16px;min-width:0}
+  .dot-wrap{position:relative;width:18px;height:18px;flex:0 0 auto}
+  .dot{position:absolute;inset:0;border-radius:50%;background:var(--dim);transition:background .25s}
+  .dot-wrap::after{content:"";position:absolute;inset:-7px;border-radius:50%;border:2px solid transparent;opacity:0}
+  .hero[data-tone="ok"] .dot{background:var(--green);box-shadow:0 0 14px rgba(34,197,94,.8)}
+  .hero[data-tone="ok"] .dot-wrap::after{border-color:rgba(34,197,94,.45);animation:pulse 2.2s ease-out infinite}
+  .hero[data-tone="busy"] .dot{background:var(--blue);box-shadow:0 0 14px rgba(59,130,246,.8)}
+  .hero[data-tone="busy"] .dot-wrap::after{border-color:rgba(59,130,246,.5);animation:pulse 1.4s ease-out infinite}
+  .hero[data-tone="warn"] .dot{background:var(--amber);box-shadow:0 0 12px rgba(251,191,36,.7)}
+  .hero[data-tone="error"] .dot{background:var(--red);box-shadow:0 0 12px rgba(248,113,113,.8)}
+  @keyframes pulse{0%{transform:scale(.7);opacity:.9}100%{transform:scale(1.9);opacity:0}}
+
+  .status-text{font-size:19px;font-weight:700;letter-spacing:.2px;line-height:1.3}
+  .status-sub{color:var(--muted);font-size:12.5px;margin-top:3px}
+  .hero-meta{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+  .chip{padding:5px 11px;border-radius:999px;background:rgba(11,19,34,.75);border:1px solid var(--border);
+        color:var(--muted);font-size:12px;white-space:nowrap}
+  .chip b{color:var(--text);font-weight:600}
+  .chip.accent b{color:var(--cyan)}
+  .chip.good b{color:var(--green)}
+
+  /* ── 主体网格 ── */
+  .grid{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:minmax(0,1.35fr) minmax(300px,.9fr);gap:14px}
+  .card{background:linear-gradient(180deg,rgba(21,31,51,.96),rgba(15,24,41,.96));border:1px solid var(--border);
+        border-radius:var(--radius);padding:16px 18px;box-shadow:0 12px 32px rgba(0,0,0,.22)}
+  .card h2{margin:0 0 12px;font-size:12px;font-weight:700;color:var(--muted);letter-spacing:1.6px;text-transform:uppercase;
+           display:flex;align-items:center;gap:8px}
+  .card h2::before{content:"";width:3px;height:12px;border-radius:2px;background:var(--blue)}
+
+  .config{display:flex;flex-direction:column;min-height:0}
+  .form{display:flex;flex-direction:column;gap:11px;flex:1 1 auto;min-height:0;overflow:auto;padding-right:2px}
+  .field{display:grid;grid-template-columns:136px minmax(0,1fr);gap:5px 12px;align-items:center}
+  .field label{font-weight:600;font-size:13px;color:var(--text)}
+  .field .control{display:flex;gap:7px;min-width:0}
+  .field .hint{grid-column:2;color:var(--dim);font-size:11.5px;margin-top:-3px}
+  .inp{flex:1 1 auto;min-width:0;height:36px;padding:0 11px;border-radius:var(--radius-s);border:1px solid var(--border);
+       background:var(--field);color:var(--text);font-family:var(--font);font-size:13px;outline:none;
+       transition:border-color .15s, box-shadow .15s}
+  .inp::placeholder{color:#4b5c78}
+  .inp:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(59,130,246,.18)}
+  .key-wrap{position:relative;flex:1 1 auto;display:flex;min-width:0}
+  .key-wrap .inp{padding-right:40px;width:100%}
+  .eye{position:absolute;right:5px;top:4px;width:28px;height:28px;border-radius:8px;border:0;background:transparent;
+       color:var(--muted);cursor:pointer;display:grid;place-items:center}
+  .eye:hover{background:#182640;color:var(--text)}
+  .eye svg{width:17px;height:17px}
+
+  .btn{appearance:none;border:0;border-radius:var(--radius-s);height:36px;padding:0 15px;font-family:var(--font);font-size:13px;
+       font-weight:600;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap;
+       transition:transform .06s, filter .15s, opacity .15s, background .15s}
+  .btn:active:not(:disabled){transform:translateY(1px)}
+  .btn:disabled{opacity:.42;cursor:not-allowed;filter:saturate(.4)}
+  .btn svg{width:15px;height:15px;flex:0 0 auto}
+  .btn.primary{background:linear-gradient(180deg,#2dd468,#16a34a);color:#052e16;box-shadow:0 6px 18px rgba(34,197,94,.28), inset 0 1px 0 rgba(255,255,255,.25)}
+  .btn.primary:hover:not(:disabled){filter:brightness(1.07)}
+  .btn.danger{background:linear-gradient(180deg,#3b4a63,#2b384e);color:#dbe4f3;border:1px solid #3c4e6b}
+  .btn.danger:hover:not(:disabled){background:linear-gradient(180deg,#465877,#33425c)}
+  .btn.blue{background:linear-gradient(180deg,#4b8ff8,#2563eb);color:#fff;box-shadow:0 6px 18px rgba(37,99,235,.25)}
+  .btn.blue:hover:not(:disabled){filter:brightness(1.07)}
+  .btn.violet{background:linear-gradient(180deg,#9a72fb,#7c3aed);color:#fff;box-shadow:0 6px 18px rgba(124,58,237,.25)}
+  .btn.violet:hover:not(:disabled){filter:brightness(1.07)}
+  .btn.ghost{background:transparent;border:1px solid var(--border);color:var(--muted);height:30px;padding:0 12px;font-weight:500;font-size:12px}
+  .btn.ghost:hover:not(:disabled){color:var(--text);border-color:var(--border2);background:rgba(36,50,75,.35)}
+  .btn.sm{height:32px;padding:0 12px;font-size:12.5px}
+
+  /* ── 右列 ── */
+  .side{display:flex;flex-direction:column;gap:14px;min-height:0}
+  .actions{display:flex;flex-direction:column;gap:9px;flex:0 0 auto}
+  .actions .btn{width:100%;height:40px;font-size:13.5px}
+  .actions .row{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+  .actions .row .btn{height:36px;font-size:13px}
+
+  .scan{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+  .scan-top{display:flex;align-items:center;gap:14px}
+  .score{font-size:36px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums;min-width:58px;color:var(--text)}
+  .scan-meta{min-width:0}
+  .lvl{font-weight:700;font-size:14.5px}
+  .lvl.clean{color:var(--green)} .lvl.notice{color:var(--cyan)} .lvl.review{color:var(--amber)} .lvl.block{color:var(--red)}
+  .scan-meta .muted{color:var(--muted);font-size:12px;margin-top:2px}
+  .bar{height:7px;border-radius:99px;background:#0a1322;border:1px solid var(--border);overflow:hidden;margin-top:12px}
+  .bar i{display:block;height:100%;width:0%;border-radius:99px;background:linear-gradient(90deg,#22c55e,#fbbf24 55%,#f87171);
+         transition:width .5s ease}
+  .scan-list{margin-top:11px;display:flex;flex-direction:column;gap:6px;overflow:auto;min-height:0}
+  .hit{display:flex;gap:8px;align-items:flex-start;padding:7px 9px;border-radius:9px;background:rgba(248,113,113,.07);
+       border:1px solid rgba(248,113,113,.22);font-size:12px}
+  .hit b{color:#fca5a5;font-family:var(--mono);font-size:11.5px;font-weight:600;white-space:nowrap}
+  .hit span{color:#cbd5e1;word-break:break-all}
+  .scan-empty{color:var(--dim);font-size:12px;padding:8px 0}
+
+  /* ── 日志卡 ── */
+  .logcard{flex:0 0 auto;display:flex;flex-direction:column;height:196px;padding:10px 12px 12px;min-height:150px}
+  .tabs{display:flex;align-items:center;gap:4px;margin-bottom:8px;flex:0 0 auto}
+  .tab{appearance:none;border:0;background:transparent;color:var(--muted);font-family:var(--font);font-size:12.5px;font-weight:600;
+       padding:5px 12px;border-radius:8px;cursor:pointer}
+  .tab:hover{color:var(--text);background:rgba(36,50,75,.35)}
+  .tab.active{color:#fff;background:#1d2c47;box-shadow:inset 0 0 0 1px #2c4166}
+  .tabs .spacer{flex:1 1 auto}
+  .pane{flex:1 1 auto;min-height:0;margin:0;overflow:auto;padding:10px 12px;border-radius:10px;background:#080e1a;
+        border:1px solid #1a2740;color:#c8d3e6;font-family:var(--mono);font-size:12px;line-height:1.6;white-space:pre-wrap;
+        word-break:break-word;user-select:text}
+  .pane.hidden{display:none}
+  .pane .ts{color:#5b6f91;margin-right:6px}
+
+  /* ── 弹窗 / toast ── */
+  .modal{position:fixed;inset:0;background:rgba(4,8,16,.68);backdrop-filter:blur(3px);display:none;align-items:center;
+         justify-content:center;z-index:50}
+  .modal.show{display:flex;animation:fade .18s ease}
+  .modal-card{width:min(440px,90vw);border-radius:16px;padding:24px 24px 20px;background:linear-gradient(180deg,#17233a,#101a2d);
+              border:1px solid rgba(34,197,94,.4);box-shadow:0 24px 70px rgba(0,0,0,.55), 0 0 0 1px rgba(34,197,94,.12);text-align:center;animation:pop .22s ease}
+  .modal-ico{width:56px;height:56px;margin:0 auto 12px;border-radius:50%;display:grid;place-items:center;
+             background:radial-gradient(circle at 35% 30%,#3ee27c,#15803d);box-shadow:0 0 0 8px rgba(34,197,94,.14), 0 10px 28px rgba(21,128,61,.45)}
+  .modal-ico svg{width:28px;height:28px}
+  .modal-card h3{margin:0 0 8px;font-size:20px;color:#dcfce7}
+  .modal-card p{margin:0 0 6px;color:#cbd5e1;font-size:13.5px;line-height:1.7}
+  .modal-card .pname{color:#4ade80;font-weight:700}
+  .modal-card .btn{margin-top:16px;width:100%;height:40px}
+  @keyframes fade{from{opacity:0}to{opacity:1}}
+  @keyframes pop{from{transform:scale(.94);opacity:0}to{transform:scale(1);opacity:1}}
+
+  .toasts{position:fixed;right:22px;bottom:22px;display:flex;flex-direction:column;gap:8px;z-index:60;pointer-events:none}
+  .toast{padding:10px 15px;border-radius:10px;background:#18263f;border:1px solid #2e4468;color:var(--text);font-size:13px;
+         box-shadow:0 10px 28px rgba(0,0,0,.4);animation:slide .2s ease;max-width:340px}
+  @keyframes slide{from{transform:translateY(8px);opacity:0}to{transform:translateY(0);opacity:1}}
+
+  .bridge-warn{display:none;position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:80;padding:10px 18px;border-radius:10px;
+               background:#3b1d1d;border:1px solid #7f1d1d;color:#fecaca;font-size:13px}
+  .bridge-warn.show{display:block}
+
+  @media (max-width:980px){
+    .grid{grid-template-columns:1fr}
+    .side{flex-direction:row;flex-wrap:wrap}
+    .side .actions{flex:1 1 260px}
+    .side .scan{flex:1 1 260px}
+    .hero{flex-direction:column;align-items:flex-start}
+    .hero-meta{justify-content:flex-start}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M12 2.5 4.5 5.6v5.6c0 4.6 3.1 8.6 7.5 10.3 4.4-1.7 7.5-5.7 7.5-10.3V5.6L12 2.5Z" stroke="#7dd3fc" stroke-width="1.6" fill="rgba(59,130,246,.18)"/><path d="m8.6 12.1 2.3 2.3 4.6-4.8" stroke="#4ade80" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+      <div>
+        <h1>BedrockAC 专用客户端</h1>
+        <p>Windows · WebView2 内核 · 服务端握手 / 本机环境检测 / 一键启动基岩版</p>
+      </div>
+    </div>
+    <div class="ver">v<b id="verNum">2.0.0</b> · WebView2</div>
+  </header>
+
+  <section class="hero" id="hero" data-tone="idle">
+    <div class="hero-main">
+      <div class="dot-wrap"><div class="dot"></div></div>
+      <div style="min-width:0">
+        <div class="status-text" id="statusText">未开始保护</div>
+        <div class="status-sub" id="statusSub">进入服务器前请先点击「开始保护」；未运行本客户端时服务器会提示「请运行反作弊客户端」。</div>
+      </div>
+    </div>
+    <div class="hero-meta">
+      <div class="chip">玩家 <b id="chipPlayer">未填写</b></div>
+      <div class="chip">上次心跳 <b id="chipLast">—</b></div>
+      <div class="chip accent">下次心跳 <b id="chipNext">—</b></div>
+      <div class="chip">设备码 <b id="chipHwid">—</b></div>
+    </div>
+  </section>
+
+  <main class="grid">
+    <section class="card config">
+      <h2>基本配置</h2>
+      <div class="form">
+        <div class="field">
+          <label for="inName">玩家名（游戏 ID）</label>
+          <div class="control"><input class="inp" id="inName" type="text" maxlength="24" autocomplete="off" spellcheck="false" placeholder="与进入服务器使用的 Xbox 玩家名一致"></div>
+          <div class="hint">区分大小写不敏感；需与进服账号的玩家名完全一致</div>
+        </div>
+        <div class="field">
+          <label for="inHost">服务器面板地址</label>
+          <div class="control"><input class="inp" id="inHost" type="text" autocomplete="off" spellcheck="false" placeholder="如 bans.example.com（可带 https://）"></div>
+          <div class="hint">面板 Worker 域名，默认已随包配置好</div>
+        </div>
+        <div class="field">
+          <label for="inKey">客户端密钥</label>
+          <div class="control">
+            <div class="key-wrap">
+              <input class="inp" id="inKey" type="password" autocomplete="off" spellcheck="false" placeholder="由服主随客户端发放的 CLIENT_KEY">
+              <button class="eye" id="btnEye" type="button" title="显示 / 隐藏密钥" aria-label="显示或隐藏密钥">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2.5 12s3.4-6.5 9.5-6.5S21.5 12 21.5 12 18.1 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.7"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="hint">服主发放的专用客户端密钥（不是管理员密钥）</div>
+        </div>
+        <div class="field">
+          <label for="inGame">Minecraft 路径</label>
+          <div class="control">
+            <input class="inp" id="inGame" type="text" autocomplete="off" spellcheck="false" placeholder="留空时自动尝试启动商店版 Minecraft">
+            <button class="btn danger sm" id="btnBrowse" type="button">浏览…</button>
+          </div>
+          <div class="hint">可留空：Windows 会自动尝试启动商店版基岩版</div>
+        </div>
+        <div class="field" style="margin-top:auto">
+          <label></label>
+          <div class="control" style="align-items:center;gap:10px">
+            <button class="btn danger sm" id="btnSave" type="button" style="height:34px;padding:0 16px">保存配置</button>
+            <button class="btn ghost" id="btnOpenDir" type="button" style="height:34px">打开配置文件位置</button>
+            <button class="btn ghost" id="btnUpdate" type="button" style="height:34px">检查更新</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <aside class="side">
+      <section class="card actions">
+        <h2>操作</h2>
+        <button class="btn primary" id="btnStart" type="button">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.8v14.4c0 .8.9 1.3 1.6.9l11-7.2c.6-.4.6-1.3 0-1.7l-11-7.2c-.7-.4-1.6.1-1.6.8Z"/></svg>
+          开始保护
+        </button>
+        <button class="btn danger" id="btnStop" type="button" disabled>
+          <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.2"/></svg>
+          停止保护
+        </button>
+        <div class="row">
+          <button class="btn blue" id="btnScan" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+            立即扫描本机
+          </button>
+          <button class="btn violet" id="btnLaunch" type="button">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6.5 8.5h11a4.5 4.5 0 0 1 4.4 5.4l-.9 4A3 3 0 0 1 18.1 20c-.9 0-1.7-.4-2.2-1.1l-1.2-1.6H9.3l-1.2 1.6A2.8 2.8 0 0 1 5.9 20a3 3 0 0 1-2.9-2.1l-.9-4A4.5 4.5 0 0 1 6.5 8.5Zm1.3 3.6a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6Zm8.4 0a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6Z"/></svg>
+            启动 Minecraft
+          </button>
+        </div>
+      </section>
+
+      <section class="card scan">
+        <h2>本机环境</h2>
+        <div class="scan-top">
+          <div class="score" id="scanScore">—</div>
+          <div class="scan-meta">
+            <div class="lvl" id="scanLevel">尚未扫描</div>
+            <div class="muted" id="scanCount">点击「立即扫描本机」检测运行环境</div>
+          </div>
+        </div>
+        <div class="bar"><i id="scoreBar"></i></div>
+        <div class="scan-list" id="scanList"><div class="scan-empty">尚未扫描本机环境。</div></div>
+      </section>
+    </aside>
+  </main>
+
+  <section class="card logcard">
+    <div class="tabs">
+      <button class="tab active" data-tab="log" type="button">运行日志</button>
+      <button class="tab" data-tab="report" type="button">检测报告</button>
+      <span class="spacer"></span>
+      <button class="btn ghost" id="btnCopy" type="button">复制</button>
+      <button class="btn ghost" id="btnClear" type="button">清空显示</button>
+    </div>
+    <pre class="pane" id="paneLog"></pre>
+    <pre class="pane hidden" id="paneReport">尚未扫描本机</pre>
+  </section>
+</div>
+
+<div class="modal" id="modal" role="dialog" aria-modal="true">
+  <div class="modal-card">
+    <div class="modal-ico">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#052e16" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
+    </div>
+    <h3>连接成功！</h3>
+    <p>玩家 <span class="pname" id="modalName">—</span> 已登记专用客户端在线，现在可以进入服务器。</p>
+    <p style="color:#94a3b8;font-size:12.5px">请保持本窗口（或最小化）运行，不要点「停止保护」。</p>
+    <button class="btn primary" id="modalOk" type="button">我知道了</button>
+  </div>
+</div>
+<div class="toasts" id="toasts"></div>
+<div class="bridge-warn" id="bridgeWarn">未连接到客户端宿主（请通过 BedrockAC-Client.exe 打开）</div>
+
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const bridge = window.chrome && window.chrome.webview ? window.chrome.webview : null;
+  if (!bridge) $("bridgeWarn").classList.add("show");
+
+  const S = {
+    config: { name: "", host: "", clientKey: "", minecraftPath: "" },
+    configPath: "",
+    version: "2.0.0",
+    protecting: false,
+    status: { text: "未开始保护", tone: "idle" },
+    lastHb: null,
+    nextHb: null,
+    connectedAt: null,
+    scan: null,
+    logs: [],
+    tab: "log",
+    scanning: false,
+  };
+
+  function send(cmd, extra) {
+    if (!bridge) return;
+    const msg = Object.assign({ cmd }, extra || {});
+    try { bridge.postMessage(JSON.stringify(msg)); } catch (e) {}
+  }
+
+  function fmtTime(ms) {
+    if (!ms) return "—";
+    const d = new Date(ms);
+    const p = (n) => String(n).padStart(2, "0");
+    return p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
+  }
+
+  function showAnnounce(a) {
+    if (!a || !a.id) return;
+    let el = $("annBanner");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "annBanner";
+      el.style.cssText = "position:fixed;left:0;right:0;top:0;z-index:99999;padding:9px 16px;font-size:13px;line-height:1.55;box-shadow:0 2px 10px rgba(0,0,0,.25);display:flex;gap:10px;align-items:flex-start;";
+      document.body.appendChild(el);
+    }
+    const styles = {
+      urgent: ["#ffecec", "#8a1f1f", "#f5b5b5"],
+      important: ["#fff8e1", "#7a4b00", "#ffe08a"],
+      info: ["#e8f4ff", "#0b3d66", "#b8daff"],
+    };
+    const st = styles[a.level] || styles.info;
+    el.style.background = st[0]; el.style.color = st[1]; el.style.borderBottom = "2px solid " + st[2];
+    el.innerHTML = "";
+    const body = document.createElement("div");
+    body.style.cssText = "flex:1;min-width:0;white-space:pre-wrap;word-break:break-word;";
+    const b = document.createElement("b");
+    b.textContent = (a.level === "urgent" ? "【紧急】" : a.level === "important" ? "【重要】" : "") + "公告 · " + (a.title || "");
+    body.appendChild(b); body.appendChild(document.createElement("br"));
+    body.appendChild(document.createTextNode(a.content || ""));
+    const x = document.createElement("button");
+    x.textContent = "×"; x.title = "关闭";
+    x.style.cssText = "border:0;background:transparent;font-size:20px;line-height:1;cursor:pointer;color:inherit;margin-left:16px;";
+    x.onclick = () => { el.style.display = "none"; };
+    el.appendChild(body); el.appendChild(x); el.style.display = "flex";
+  }
+
+  function readForm() {
+    return {
+      name: $("inName").value.trim(),
+      host: $("inHost").value.trim(),
+      clientKey: $("inKey").value.trim(),
+      minecraftPath: $("inGame").value.trim(),
+    };
+  }
+
+  // ── 渲染 ──
+  function applyConfig(msg) {
+    S.config = msg.config || S.config;
+    S.configPath = msg.configPath || S.configPath;
+    if (msg.version) { S.version = msg.version; $("verNum").textContent = msg.version; }
+    setVal("inName", S.config.name);
+    setVal("inHost", S.config.host);
+    setVal("inKey", S.config.clientKey);
+    setVal("inGame", S.config.minecraftPath);
+    $("chipPlayer").textContent = S.config.name || "未填写";
+    if (msg.machineCode) {
+      const c = String(msg.machineCode);
+      $("chipHwid").textContent = c.length > 10 ? c.slice(0, 4) + "…" + c.slice(-4) : c;
+      $("chipHwid").title = "设备机器码（由客户端硬件信息哈希，仅本机显示；封禁时按此设备码执行）";
+    }
+  }
+
+  function setVal(id, v) {
+    const el = $(id);
+    if (document.activeElement === el) return;
+    el.value = v || "";
+  }
+
+  function renderState() {
+    const st = S.status || { text: "", tone: "idle" };
+    $("hero").dataset.tone = st.tone || "idle";
+    $("statusText").textContent = st.text || "";
+    $("statusSub").textContent = S.protecting
+      ? "请保持本客户端运行；关闭窗口或点「停止保护」后服务器将不再认可专用客户端在线。"
+      : "进入服务器前请先点击「开始保护」；未运行本客户端时服务器会提示「请运行反作弊客户端」。";
+    $("btnStop").disabled = !S.protecting;
+    $("chipPlayer").textContent = S.config.name || "未填写";
+    $("chipLast").textContent = fmtTime(S.lastHb);
+    if (!S.protecting) {
+      $("chipNext").textContent = "—";
+    } else if (S.nextHb) {
+      const left = Math.max(0, Math.ceil((S.nextHb - Date.now()) / 1000));
+      $("chipNext").textContent = left > 0 ? "约 " + Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") + " 后" : "即将重试";
+    } else {
+      $("chipNext").textContent = "等待中";
+    }
+  }
+
+  function levelLabel(lvl) {
+    return ({ clean: "环境正常", notice: "需留意", review: "建议复核", block: "风险较高" })[lvl] || lvl || "未知";
+  }
+
+  function renderScan() {
+    const sc = S.scan;
+    if (!sc) {
+      $("scanScore").textContent = "—";
+      $("scanLevel").textContent = "尚未扫描";
+      $("scanLevel").className = "lvl";
+      $("scanCount").textContent = "点击「立即扫描本机」检测运行环境";
+      $("scoreBar").style.width = "0%";
+      $("scanList").innerHTML = '<div class="scan-empty">尚未扫描本机环境。</div>';
+      $("paneReport").textContent = "尚未扫描本机";
+      return;
+    }
+    $("scanScore").textContent = String(sc.score);
+    $("scanLevel").textContent = levelLabel(sc.level) + " · " + sc.level;
+    $("scanLevel").className = "lvl " + sc.level;
+    const n = (sc.items || []).length;
+    $("scanCount").textContent = "命中 " + n + " 项规则 · " + fmtTime(sc.at);
+    $("scoreBar").style.width = Math.max(0, Math.min(100, sc.score)) + "%";
+    const list = $("scanList");
+    list.innerHTML = "";
+    if (n === 0) {
+      const d = document.createElement("div");
+      d.className = "scan-empty";
+      d.textContent = "未命中任何本机环境风险规则。";
+      list.appendChild(d);
+    } else {
+      sc.items.forEach((it) => {
+        const row = document.createElement("div");
+        row.className = "hit";
+        const b = document.createElement("b");
+        b.textContent = it.rule + " +" + it.weight;
+        const sp = document.createElement("span");
+        sp.textContent = it.detail;
+        row.appendChild(b); row.appendChild(sp);
+        list.appendChild(row);
+      });
+    }
+    $("paneReport").textContent = sc.summary || "";
+  }
+
+  function appendLog(ts, line) {
+    S.logs.push("[" + ts + "] " + line);
+    if (S.logs.length > 600) S.logs.splice(0, S.logs.length - 600);
+    const pre = $("paneLog");
+    const span = document.createElement("span");
+    const t = document.createElement("span");
+    t.className = "ts";
+    t.textContent = "[" + ts + "]";
+    span.appendChild(t);
+    span.appendChild(document.createTextNode(" " + line + "\n"));
+    pre.appendChild(span);
+    while (pre.childNodes.length > 600) pre.removeChild(pre.firstChild);
+    if (S.tab === "log") pre.scrollTop = pre.scrollHeight;
+  }
+
+  function showModal(name) {
+    $("modalName").textContent = name || S.config.name || "";
+    $("modal").classList.add("show");
+    setTimeout(() => { try { $("modalOk").focus(); } catch (e) {} }, 30);
+  }
+
+  function hideModal() { $("modal").classList.remove("show"); }
+
+  function toast(text) {
+    const box = $("toasts");
+    const el = document.createElement("div");
+    el.className = "toast";
+    el.textContent = text;
+    box.appendChild(el);
+    setTimeout(() => { el.style.transition = "opacity .25s, transform .25s"; el.style.opacity = "0"; el.style.transform = "translateY(6px)"; }, 2000);
+    setTimeout(() => { try { box.removeChild(el); } catch (e) {} }, 2350);
+  }
+
+  function setTab(name) {
+    S.tab = name;
+    document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+    $("paneLog").classList.toggle("hidden", name !== "log");
+    $("paneReport").classList.toggle("hidden", name !== "report");
+  }
+
+  function copyText(text) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    document.body.removeChild(ta);
+    toast(ok ? "已复制到剪贴板" : "复制失败，请手动选择文本复制");
+  }
+
+  // ── 事件 ──
+  bridge && bridge.addEventListener("message", (ev) => {
+    const m = ev.data;
+    if (!m || typeof m !== "object") return;
+    switch (m.type) {
+      case "config": applyConfig(m); break;
+      case "state":
+        S.protecting = !!m.protecting;
+        S.status = m.status || S.status;
+        S.lastHb = m.lastHeartbeatAt || null;
+        S.nextHb = m.nextHeartbeatAt || null;
+        S.connectedAt = m.connectedAt || null;
+        renderState();
+        break;
+      case "scan":
+        S.scan = m.scan || null;
+        S.scanning = false;
+        $("btnScan").disabled = false;
+        renderScan();
+        break;
+      case "log": appendLog(m.ts || "", m.line || ""); break;
+      case "connected": showModal(m.name); break;
+      case "toast": toast(m.text || ""); break;
+      case "announce": showAnnounce(m.announce || {}); break;
+      case "updateResult":
+        if (m.hasUpdate) {
+          toast("发现新版本 " + m.latest + "（当前 " + m.current + "）");
+          setTimeout(function () { try { alert("发现新版本 " + m.latest + "（当前 " + m.current + "）\n" + (m.notes || "") + "\n\n请从服主处获取最新客户端。"); } catch (e) {} }, 120);
+        } else if (m.manual) {
+          if (m.ok) toast("当前已是最新版本 v" + m.current);
+          else toast("检查更新失败：" + (m.error || "未知错误"));
+        }
+        break;
+    }
+  });
+
+  $("btnStart").addEventListener("click", () => send("start", readForm()));
+  $("btnStop").addEventListener("click", () => { hideModal(); send("stop"); });
+  $("btnSave").addEventListener("click", () => send("save", readForm()));
+  $("btnScan").addEventListener("click", () => {
+    if (S.scanning) return;
+    S.scanning = true;
+    $("btnScan").disabled = true;
+    setTimeout(() => { S.scanning = false; $("btnScan").disabled = false; }, 8000);
+    send("scan");
+  });
+  $("btnLaunch").addEventListener("click", () => send("launch", readForm()));
+  $("btnBrowse").addEventListener("click", () => send("browse"));
+  $("btnOpenDir").addEventListener("click", () => send("openConfigDir"));
+  $("btnUpdate").addEventListener("click", () => send("checkUpdate"));
+  $("btnEye").addEventListener("click", () => {
+    const el = $("inKey");
+    el.type = el.type === "password" ? "text" : "password";
+  });
+  document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
+  $("btnCopy").addEventListener("click", () => {
+    if (S.tab === "report") copyText($("paneReport").textContent);
+    else copyText(S.logs.join("\n"));
+  });
+  $("btnClear").addEventListener("click", () => {
+    if (S.tab === "report") return toast("检测报告请点「立即扫描本机」刷新");
+    S.logs = [];
+    $("paneLog").innerHTML = "";
+  });
+  $("modalOk").addEventListener("click", hideModal);
+  $("modal").addEventListener("click", (e) => { if (e.target === $("modal")) hideModal(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") hideModal(); });
+
+  // 倒计时每秒刷新
+  setInterval(() => { if (S.protecting) renderState(); }, 1000);
+
+  renderState();
+  renderScan();
+  send("ready");
+})();
+</script>
+</body>
+</html>

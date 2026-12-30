@@ -1,0 +1,28 @@
+# secrets
+bans-system/keys.local.json
+*.local.json
+keys.local.json
+credentials.json
+.env
+
+# build outputs
+build/
+dist/
+out/
+target/
+*.class
+*.exe
+*.dll
+*.apk
+*.idsig
+*.jar.bak-*
+*.update.log
+node_modules/
+__pycache__/
+*.pyc
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,23 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "BedrockBans",
+    "description": "LiteBans-style ban sync for Bedrock Dedicated Server",
+    "uuid": "90762137-0b93-4fe3-aa9e-931f84ca30a1",
+    "version": [1, 0, 0],
+    "min_engine_version": [1, 21, 0]
+  },
+  "modules": [
+    {
+      "type": "script",
+      "language": "javascript",
+      "uuid": "5f52236e-2fa3-4644-8419-7dbfb1ccc75c",
+      "entry": "scripts/main.js",
+      "version": [1, 0, 0]
+    }
+  ],
+  "dependencies": [
+    { "module_name": "@minecraft/server-net", "version": "1.0.0-beta" },
+    { "module_name": "@minecraft/server-admin", "version": "1.0.0-beta" }
+  ]
+}
