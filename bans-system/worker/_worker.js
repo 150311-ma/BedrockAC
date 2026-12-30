@@ -1357,6 +1357,7 @@ async function patrolList(env, request) {
     items = items.map((e) => {
       const c = Object.assign({}, e);
       delete c.detailWeights;
+      if (c.catVoters) { const cnt = {}; Object.keys(c.catVoters).forEach((kk) => { cnt[kk] = Array.isArray(c.catVoters[kk]) ? c.catVoters[kk].length : 0; }); c.playerVoteCounts = cnt; delete c.catVoters; }
       if (Array.isArray(c.recentVerdicts)) c.recentVerdicts = c.recentVerdicts.map((r) => { const x = Object.assign({}, r); delete x.detail; return x; });
       return c;
     });
@@ -1518,40 +1519,97 @@ async function patrolVerdict(env, request) {
   e.updatedAt = Date.now(); pat[k] = e;
   await saveObjKey(env, PATROL_KEY, pat);
 
-  let reviewId = "", kicked = false;
+  let reviewId = "", kicked = false, banned = false, triggered = false, needVotes = 0;
   if (v === "cheat") {
-    // ① 判违规 → 立即进入巡查复核列表（管理员看巡查 MP4 后判是否成立）
-    try {
+    const catKey = cat || "异常行为";
+    const upsertReview = async (status, extra) => {
       const rv = await loadObjKey(env, REVIEW_KEY);
       let item = Object.values(rv).find((x) => x && x.playerLower === k && x.status === "pending");
       if (!item) {
         const rid = "rv" + now.toString(36) + "-" + Math.random().toString(36).slice(2, 6);
-        item = { id: rid, player: name, playerLower: k, createdAt: now, updatedAt: now, status: "pending", catWeights: {}, detailWeights: {}, verdicts: [], videoAt: 0, videoBy: "", decidedAt: 0, decidedBy: "", note: "", banId: "" };
+        item = { id: rid, player: name, playerLower: k, createdAt: now, updatedAt: now, status: status === "upheld" ? "upheld" : "pending", catWeights: {}, detailWeights: {}, verdicts: [], videoAt: 0, videoBy: "", decidedAt: 0, decidedBy: "", note: "", banId: "" };
         rv[rid] = item;
       }
-      reviewId = item.id;
-      const catKey = cat || "异常行为";
+      item.catWeights = item.catWeights || {};
+      item.detailWeights = item.detailWeights || {};
       item.catWeights[catKey] = Math.min(999, (Number(item.catWeights[catKey]) || 0) + w);
       if (detail) item.detailWeights[detail] = Math.min(999, (Number(item.detailWeights[detail]) || 0) + w);
+      const extraW = (extra && Number(extra.extraWeight) > 0) ? Number(extra.extraWeight) : 0;
+      if (extraW) {
+        item.catWeights[catKey] = Math.min(999, (Number(item.catWeights[catKey]) || 0) + extraW);
+        if (detail) item.detailWeights[detail] = Math.min(999, (Number(item.detailWeights[detail]) || 0) + extraW);
+      }
+      item.verdicts = Array.isArray(item.verdicts) ? item.verdicts : [];
       item.verdicts.push({ by: u.user, role: u.role, cat: catKey, detail: detail || "", at: now, weight: w });
       item.verdicts = item.verdicts.slice(-20);
+      if (status === "upheld") { item.status = "upheld"; item.decidedAt = now; item.decidedBy = u.user; if (extra && extra.banId) item.banId = extra.banId; if (extra && extra.note) item.note = extra.note; }
       item.updatedAt = now;
       const rkeys = Object.keys(rv);
-      if (rkeys.length > 200) { rkeys.sort((a, b) => Number(rv[a].updatedAt || 0) - Number(rv[b].updatedAt || 0)); for (const kk of rkeys.slice(0, rkeys.length -200)) delete rv[kk]; }
+      if (rkeys.length > 200) { rkeys.sort((a, b) => Number(rv[a].updatedAt || 0) - Number(rv[b].updatedAt || 0)); for (const kk of rkeys.slice(0, rkeys.length - 200)) delete rv[kk]; }
       await saveObjKey(env, REVIEW_KEY, rv);
-    } catch (eRv) { }
-    // ② 判违规 → 立即实时踢出（去重：同玩家已有未执行的 kick 命令则不重复入队）
-    try {
-      const cmds = await loadCmds(env);
-      const dup = cmds.some((c) => c && !c.done && c.type === "kick" && String(c.player || "").toLowerCase() === k);
-      if (!dup) {
+      return item;
+    };
+    const enqueueKick = async (reason) => {
+      try {
+        const cmds = await loadCmds(env);
+        const dup = cmds.some((c) => c && !c.done && c.type === "kick" && String(c.player || "").toLowerCase() === k);
+        if (dup) return false;
         const cid = "c" + now.toString(36) + "-" + Math.random().toString(36).slice(2, 6);
-        await putCommand(env, { id: cid, type: "kick", player: name, reason: "巡查判定违规（待复核）", minutes: 0, createdAt: now, done: false, doneAt: 0, by: u.user });
-        kicked = true;
+        await putCommand(env, { id: cid, type: "kick", player: name, reason: reason, minutes: 0, createdAt: now, done: false, doneAt: 0, by: u.user });
+        return true;
+      } catch (eK) { return false; }
+    };
+
+    if (u.role === "admin") {
+      // 管理员权重最高：一次判违规即直接封禁（永久）+ 实时踢出，复核单直接记为成立留档
+      let banId = "";
+      try {
+        const allBans = await loadBans(env);
+        const existing = allBans.find((b) => b && b.state !== "unbanned" && b.nameLower === k && (b.expiresAt === null || Number(b.expiresAt) > now));
+        if (existing) { banId = existing.id || ""; }
+        else {
+          const cRes = await createBan(env, { name: name, reason: "巡查管理员判定违规：" + catKey + (detail ? "（" + detail + "）" : ""), durationMinutes: 0, by: "巡查管理员" }, "巡查管理员");
+          try { const cj = await cRes.json(); banId = String((cj && cj.id) || ""); } catch (eId) { }
+          banned = true;
+        }
+      } catch (eBan) { }
+      const queuedKick = await enqueueKick("巡查判定违规（管理员直接封禁）");
+      kicked = banned || queuedKick; // 已封禁时 createBan 自身已入队 kick
+      try { const it = await upsertReview("upheld", { banId: banId }); if (it) reviewId = it.id; } catch (eRv) { }
+    } else {
+      // 普通玩家权重 1：同一分类需要至少 3 位不同普通玩家给出相同判决 → 才实时踢出并送入复核
+      e.catVoters = (e.catVoters && typeof e.catVoters === "object") ? e.catVoters : {};
+      const voters = Array.isArray(e.catVoters[catKey]) ? e.catVoters[catKey].slice() : [];
+      const ukey = String(u.user || "").toLowerCase();
+      if (ukey && !voters.includes(ukey)) voters.push(ukey);
+      e.catVoters[catKey] = voters.slice(0, 50);
+      pat[k] = e;
+      await saveObjKey(env, PATROL_KEY, pat);
+      const need = Math.max(0, 3 - voters.length);
+      if (voters.length >= 3) {
+        const hasPending = Object.values(await loadObjKey(env, REVIEW_KEY)).some((x) => x && x.playerLower === k && x.status === "pending");
+        if (!hasPending) {
+          // 把此前 2 位同分类玩家的票一并计入复核单（本次 upsert 已加 1 票，补差 extraWeight）
+          try { const it = await upsertReview("pending", { extraWeight: Math.max(0, voters.length - w) }); if (it) reviewId = it.id; } catch (eRv) { }
+          kicked = await enqueueKick("巡查判定违规（3 位玩家一致判定，待复核）");
+          triggered = true;
+        } else {
+          triggered = true;
+        }
+      } else {
+        needVotes = need;
       }
-    } catch (eKick) { }
+      if (triggered) {
+        // 已进复核：后续其他玩家/管理员的判违规会继续累计到复核单
+        try {
+          const rv = await loadObjKey(env, REVIEW_KEY);
+          const it = Object.values(rv).find((x) => x && x.playerLower === k && x.status === "pending");
+          if (it) { reviewId = it.id; }
+        } catch (eRv2) { }
+      }
+    }
   }
-  return json({ ok: true, verdicts: e.verdicts, weight: w, type: cat || undefined, detail: u.role === "admin" && detail ? detail : undefined, reviewId: reviewId || undefined, kicked });
+  return json({ ok: true, verdicts: e.verdicts, weight: w, type: cat || undefined, detail: u.role === "admin" && detail ? detail : undefined, reviewId: reviewId || undefined, kicked, banned, triggered, needVotes: needVotes || undefined });
 }
 async function bdsLive(env, request) {
   if (!safeEq(request.headers.get("x-api-key") || "", env.BDS_KEY || "")) return json({ error: "unauthorized" }, 401);

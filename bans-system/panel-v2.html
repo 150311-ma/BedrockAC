@@ -623,6 +623,7 @@ html[data-theme="dark"] .hero-badge{color:var(--sf-primary-400)}
     <div class="panel">
       <div class="panel-head between"><span>巡查队列（系统标记 / 管理员举报 / 玩家举报，按权重排序）</span><button class="btn btn-default btn-sm" id="ptRefreshBtn" type="button">刷新</button></div>
       <div class="panel-body">
+        <p class="muted" style="font-size:12px;margin:0 0 8px;">判定规则：<b>管理员</b>权重最高，判违规即直接永久封禁并踢出；<b>普通玩家</b>权重 1，同一违规分类需至少 <b>3 位不同普通玩家</b>一致判定，才实时踢出并送入复核（管理员观看巡查 MP4 后判是否成立）。</p>
         <div class="tbl-wrap"><table class="table">
           <thead><tr><th style="width:120px;">玩家</th><th style="width:70px;">权重</th><th>来源与原因</th><th style="width:170px;">巡查判断</th><th style="width:290px;">操作</th></tr></thead>
           <tbody id="ptQueueRows"></tbody>

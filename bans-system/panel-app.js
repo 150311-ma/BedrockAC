@@ -3847,6 +3847,9 @@ function ptEntryText(e) {
 function ptVerdictText(e) {
   const v = e.verdicts || {};
   const lines = ['违规 ' + (v.cheat || 0) + ' · 无违规 ' + (v.clean || 0)];
+  const pv = e.playerVoteCounts || (e.catVoters ? Object.fromEntries(Object.keys(e.catVoters).map((k) => [k, (e.catVoters[k] || []).length])) : {});
+  const pvCats = Object.keys(pv);
+  if (pvCats.length) lines.push('玩家判违规（需 3 人同分类）: ' + pvCats.map((c) => c + ' ' + pv[c] + '/3').join(' / '));
   const tw = e.typeWeights || {};
   const cats = Object.keys(tw);
   if (cats.length) lines.push('违规类型: ' + cats.map((c) => c + ' ' + tw[c]).join(' / '));
@@ -3922,8 +3925,10 @@ async function ptVerdict(name, verdict, typeVal) {
     const j = await ptApi('/api/patrol/verdict', { method: 'POST', body: JSON.stringify(body) });
     let tip = (verdict === 'cheat' ? ('判违规（' + (j.type || '') + (j.detail ? ' · ' + j.detail : '') + '）') : '判无违规') + ' 已记录，权重 +' + (j.weight || 1);
     if (verdict === 'cheat') {
-      if (j.kicked) tip += ' · 已实时踢出该玩家';
-      if (j.reviewId) tip += ' · 已送入复核列表';
+      if (j.banned) tip += ' · 管理员判定：已直接封禁';
+      else if (j.kicked) tip += ' · 已实时踢出该玩家';
+      if (j.reviewId && !j.banned) tip += ' · 已送入复核列表';
+      if (j.needVotes) tip += ' · 还需 ' + j.needVotes + ' 位普通玩家同分类判定才触发';
       const lv0 = $('ptLiveVerdictMsg'); if (lv0 && PT_LIVE.player === name) lv0.textContent = tip + '，正在生成巡查 MP4…';
       if (j.reviewId) {
         let uploaded = false;
