@@ -165,6 +165,17 @@ internal static class DesktopScanner
         return r;
     }
 
+    /// <summary>补一条命中（同规则已命中则跳过）并按总分重算 level / 摘要。</summary>
+    public static void AddHit(ScanResult r, string rule, int weight, string detail)
+    {
+        if (r == null || string.IsNullOrEmpty(rule)) return;
+        if (r.Items.Any(i => i.Rule == rule)) return;
+        r.Items.Add(new Hit(rule, weight, detail));
+        r.Score = Math.Min(100, r.Items.Sum(i => i.Weight));
+        r.Level = r.Score >= 70 ? "block" : r.Score >= 40 ? "review" : r.Score >= 15 ? "notice" : "clean";
+        r.SummaryText = BuildSummary(r);
+    }
+
     /// <summary>内存特征引擎自检（selftest 用）：合成 ELF/特征串/UTF-16LE/普通文本必须符合预期。</summary>
     public static bool SignatureSelfTest() => MemoryScan.SignatureSelfTest();
 

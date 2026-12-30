@@ -17,6 +17,7 @@ public class Context {
     public String getPackageName() { return ""; }
     public String getPackageCodePath() { return ""; }
     public Object getContentResolver() { return null; }
+    public android.content.pm.ApplicationInfo getApplicationInfo() { return null; }
 }
 """,
     "android/provider/Settings.java": """package android.provider;
@@ -66,7 +67,16 @@ public class Build {
 }
 """,
     "android/os/Debug.java": """package android.os;
-public class Debug { public static boolean isDebuggerConnected() { return false; } }
+public class Debug {
+    public static boolean isDebuggerConnected() { return false; }
+    public static boolean waitingForDebugger() { return false; }
+}
+""",
+    "android/content/pm/ApplicationInfo.java": """package android.content.pm;
+public class ApplicationInfo {
+    public static final int FLAG_DEBUGGABLE = 2;
+    public int flags;
+}
 """,
     "android/os/SystemClock.java": """package android.os;
 public class SystemClock { public static long elapsedRealtime() { return 0; } }

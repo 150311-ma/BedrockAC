@@ -50,6 +50,8 @@ internal sealed class AppConfig
     {
         var cfg = new AppConfig { FilePath = configPath };
         if (!File.Exists(configPath)) return cfg;
+        string legacySecret = "";
+        string sealedSecret = "";
         try
         {
             foreach (string raw in File.ReadAllLines(configPath, Encoding.UTF8))
@@ -66,7 +68,8 @@ internal sealed class AppConfig
                     case "host": cfg.Host = val.Length == 0 ? DefaultHost : NormalizeHost(val); break;
                     case "clientKey": cfg.ClientKey = val; break;
                     case "minecraftPath": cfg.MinecraftPath = val; break;
-                    case "deviceSecret": cfg.DeviceSecret = val; break;
+                    case "deviceSecret": legacySecret = val; break;
+                    case "deviceSecretEnc": sealedSecret = val; break;
                     case "channel": cfg.Channel = val.Trim().ToLowerInvariant(); break;
                     case "heartbeatSeconds":
                         if (int.TryParse(val, out int sec) && sec >= 30) cfg.HeartbeatSeconds = sec;
@@ -75,6 +78,16 @@ internal sealed class AppConfig
             }
         }
         catch { /* 配置坏了退回默认，不拖崩客户端 */ }
+        // 设备凭据静态保护（v1: AES-GCM 绑定本机机器码）；旧版明文兼容并会在下次保存时迁移
+        if (SecretBox.IsSealed(sealedSecret))
+        {
+            string dec = SecretBox.Decrypt(sealedSecret, MachineId.Code());
+            cfg.DeviceSecret = dec ?? "";
+        }
+        else
+        {
+            cfg.DeviceSecret = legacySecret;
+        }
         return cfg;
     }
 
@@ -101,7 +114,12 @@ internal sealed class AppConfig
             sb.AppendLine("host=" + Host);
             sb.AppendLine("clientKey=" + ClientKey);
             sb.AppendLine("minecraftPath=" + MinecraftPath);
-            if (!string.IsNullOrWhiteSpace(DeviceSecret)) sb.AppendLine("deviceSecret=" + DeviceSecret);
+            if (!string.IsNullOrWhiteSpace(DeviceSecret))
+            {
+                string enc = SecretBox.Encrypt(DeviceSecret, MachineId.Code());
+                if (enc.Length > 0) sb.AppendLine("deviceSecretEnc=" + enc);
+                else sb.AppendLine("deviceSecret=" + DeviceSecret);
+            }
             sb.AppendLine("heartbeatSeconds=" + HeartbeatSeconds);
             File.WriteAllText(FilePath, sb.ToString(), new UTF8Encoding(false));
             return true;

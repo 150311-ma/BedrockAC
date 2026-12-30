@@ -2,6 +2,8 @@ package com.bedrock.ac.client;
 
 import com.bedrock.ac.AcConfig;
 import com.bedrock.ac.Report;
+import com.bedrock.ac.SecretBox;
+import com.bedrock.ac.SelfGuard;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -48,7 +50,7 @@ import java.util.concurrent.TimeUnit;
 public final class DedicatedClient extends JFrame {
 
     private static final String APP_NAME = "BedrockAC 专用客户端";
-    private static final String VERSION = "1.0.6";
+    private static final String VERSION = "1.0.7";
 
     private static final Color BG = new Color(15, 23, 42);
     private static final Color CARD = new Color(22, 31, 49);
@@ -481,7 +483,20 @@ public final class DedicatedClient extends JFrame {
         hostField.setText(p.getProperty("host", "bans.example.com").trim());
         keyField.setText(p.getProperty("clientKey", "").trim());
         gamePathField.setText(p.getProperty("minecraftPath", "").trim());
-        deviceSecret = p.getProperty("deviceSecret", "").trim();
+        // 设备凭据静态保护：加密存储（v1: AES-GCM，绑定本机机器码）；兼容旧版明文并自动迁移
+        String sealed = p.getProperty("deviceSecretEnc", "").trim();
+        String plain = p.getProperty("deviceSecret", "").trim();
+        if (SecretBox.isSealed(sealed)) {
+            String dec = SecretBox.decrypt(sealed, MachineCode.code());
+            if (dec != null) {
+                deviceSecret = dec;
+            } else {
+                deviceSecret = "";
+                log("本地设备凭据校验失败（配置文件可能被复制到其他设备或被改动），将重新注册设备");
+            }
+        } else {
+            deviceSecret = plain;
+        }
         channel = p.getProperty("channel", "").trim().toLowerCase();
     }
 
@@ -492,7 +507,11 @@ public final class DedicatedClient extends JFrame {
             p.setProperty("host", normalizeHost(hostField.getText().trim()));
             p.setProperty("clientKey", new String(keyField.getPassword()).trim());
             p.setProperty("minecraftPath", gamePathField.getText().trim());
-            if (!deviceSecret.isEmpty()) p.setProperty("deviceSecret", deviceSecret);
+            if (!deviceSecret.isEmpty()) {
+                String sealed = SecretBox.encrypt(deviceSecret, MachineCode.code());
+                if (!sealed.isEmpty()) p.setProperty("deviceSecretEnc", sealed);
+                else p.setProperty("deviceSecret", deviceSecret);
+            }
             p.setProperty("heartbeatSeconds", "300");
             try (OutputStream out = Files.newOutputStream(configPath)) {
                 p.store(out, "BedrockAC dedicated client config");
@@ -593,7 +612,7 @@ public final class DedicatedClient extends JFrame {
         Thread t = new Thread(() -> {
             try {
                 DesktopClientPlugin plugin = new DesktopClientPlugin(AcConfig.defaults(), null);
-                Report r = plugin.scan();
+                Report r = SelfGuard.apply(plugin.scan(), AcConfig.defaults());
                 lastReport = r;
                 int n = r.evidence().size();
                 SwingUtilities.invokeLater(() -> scanLabel.setText("本机环境：score=" + r.score() + " · level=" + r.level() + " · 命中 " + n + " 项"));
@@ -968,7 +987,7 @@ public final class DedicatedClient extends JFrame {
     public static void main(String[] args) throws Exception {
         if (args != null && args.length > 0 && "--selftest".equals(args[0])) {
             DesktopClientPlugin plugin = new DesktopClientPlugin(AcConfig.defaults(), null);
-            Report r = plugin.scan();
+            Report r = SelfGuard.apply(plugin.scan(), AcConfig.defaults());
             System.out.println("platform=" + platformName());
             System.out.println(r.toJson());
             return;

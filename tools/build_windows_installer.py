@@ -25,15 +25,21 @@ def main():
         if not portable_zip.is_file():
             print(f"WARN 缺 {portable_zip}，跳过 {edition} 安装程序（先跑 build_windows_webview.py）")
             continue
-        if WORK.exists():
+        for attempt in range(8):
+            if not WORK.exists():
+                break
             shutil.rmtree(WORK, ignore_errors=True)
+            if WORK.exists():
+                import time
+                time.sleep(0.4)
         proj = WORK / "project"
-        proj.mkdir(parents=True)
+        proj.mkdir(parents=True, exist_ok=True)
         for name in ("Installer.csproj", "Program.cs"):
             shutil.copy2(PROJECT_SRC / name, proj / name)
         out = WORK / "out"
         cmd = [
             "dotnet", "publish", str(proj / "Installer.csproj"),
+            "--disable-build-servers",
             "-c", "Release", "-r", "win-x64", "--self-contained", "true",
             "-p:PublishSingleFile=true", "-p:EnableCompressionInSingleFile=true",
             "-p:DebugType=none", "-p:DebugSymbols=false",

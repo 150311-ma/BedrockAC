@@ -18,8 +18,8 @@ namespace BedrockAC.Client;
 internal sealed class MainForm : Form
 {
     public const string AppName = "BedrockAC 专用客户端";
-    public const string Version = "2.0.1";
-    public const string ClientVersion = "dedicated/2.0.1-webview";
+    public const string Version = "2.0.2";
+    public const string ClientVersion = "dedicated/2.0.2-webview";
     private const string DeviceClassWin = "ANDROID";
     private const string ScanPolicyWin = "full";
 
@@ -789,6 +789,7 @@ internal sealed class MainForm : Form
         {
             string gamePath = _config.MinecraftPath;
             var result = await Task.Run(() => DesktopScanner.Scan(gamePath));
+            try { SelfGuard.Apply(result); } catch { }
             _scan = result;
             int n = result.Items.Count;
             Log("本机扫描完成：score=" + result.Score + " level=" + result.Level + " 命中 " + n + " 项");

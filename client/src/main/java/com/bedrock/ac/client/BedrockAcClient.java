@@ -9,6 +9,8 @@ import com.bedrock.ac.HarmonyDetect;
 import com.bedrock.ac.AcPlugin;
 import com.bedrock.ac.Attestation;
 import com.bedrock.ac.Report;
+import com.bedrock.ac.Rules;
+import com.bedrock.ac.SelfGuard;
 
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -33,6 +35,7 @@ public final class BedrockAcClient implements AcPlugin {
     private static volatile AndroidProbe probe;
     private static volatile AcDetector detector;
     private static volatile AcConfig cfg;
+    private static volatile Context appCtx;
     private static ScheduledExecutorService watchdog;
     private static final AtomicBoolean scanning = new AtomicBoolean(false);
 
@@ -46,6 +49,7 @@ public final class BedrockAcClient implements AcPlugin {
 
     public static synchronized void install(Context context, AcConfig config) {
         if (probe != null) { return; }
+        appCtx = context == null ? null : context.getApplicationContext();
         cfg = config == null ? AcConfig.defaults() : config;
         probe = new AndroidProbe(context);
         detector = new AcDetector(probe, cfg);
@@ -81,14 +85,36 @@ public final class BedrockAcClient implements AcPlugin {
                     .device("deviceClass", cls)
                     .device("model", probe.buildField("MODEL"));
             Log.i(TAG, "harmony pure: skip device/memory scan (server-side detection only)");
-            return skip.finish();
+            return androidSelf(SelfGuard.apply(skip, cfg));
         }
         if (Float.isNaN(probe.accelVariance())) { probe.sampleAccel(600); }
         boolean allowMemory = !"AOSP_COMPAT".equals(cls);
         Report r = detector.memoryScan(allowMemory).scan().subject(probe.buildField("MODEL"));
         r.device("deviceClass", cls);
+        r = androidSelf(SelfGuard.apply(r, cfg));
         Log.i(TAG, r.summary());
         return r;
+    }
+
+    /** Android 端自保护补充：调试器连接 / 可调试构建（与 SelfGuard 共用现有规则 ID，不重复计分）。 */
+    private static Report androidSelf(Report r) {
+        if (r == null) { return null; }
+        try {
+            if (android.os.Debug.isDebuggerConnected() || android.os.Debug.waitingForDebugger()) {
+                if (!r.hasRule(Rules.DBG_API)) {
+                    r.hit(Rules.DBG_API, cfg == null ? 35 : cfg.weight(Rules.DBG_API, 35), "Android 调试器已连接（Debug.isDebuggerConnected）");
+                }
+                r.flagDebugger(true);
+            }
+        } catch (Throwable ignored) { }
+        try {
+            if (appCtx != null && (appCtx.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+                if (!r.hasRule(Rules.SIG_KERNEL)) {
+                    r.hit(Rules.SIG_KERNEL, cfg == null ? 40 : cfg.weight(Rules.SIG_KERNEL, 40), "客户端为可调试构建（debuggable）");
+                }
+            }
+        } catch (Throwable ignored) { }
+        return r.finish();
     }
 
     /** 收到服务端挑战码后生成 /ac verify 的响应串。 */

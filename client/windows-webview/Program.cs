@@ -29,6 +29,7 @@ internal static class Program
         {
             var cfg = AppConfig.Load(configPath);
             var scan = DesktopScanner.Scan(cfg.MinecraftPath);
+            try { SelfGuard.Apply(scan); } catch { }
             var payload = new
             {
                 ok = true,

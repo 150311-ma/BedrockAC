@@ -326,6 +326,34 @@ public final class GuardService extends Service {
         } catch (Exception ignored) { }
     }
 
+    // ---------- 设备凭据静态保护（AES-GCM 绑定本机机器码） ----------
+    private String readSecret(String mc) {
+        try {
+            String sealed = prefs.getString("deviceSecretEnc", "");
+            if (com.bedrock.ac.SecretBox.isSealed(sealed)) {
+                String d = com.bedrock.ac.SecretBox.decrypt(sealed, mc);
+                if (d != null) return d;
+                prefs.edit().remove("deviceSecretEnc").remove("deviceSecret").apply();
+                return "";
+            }
+            String old = prefs.getString("deviceSecret", "");
+            if (old != null && !old.isEmpty()) {
+                String enc = com.bedrock.ac.SecretBox.encrypt(old, mc);
+                if (!enc.isEmpty()) prefs.edit().remove("deviceSecret").putString("deviceSecretEnc", enc).apply();
+            }
+            return old == null ? "" : old;
+        } catch (Exception e) { return ""; }
+    }
+
+    private void writeSecret(String sec, String mc) {
+        try {
+            String enc = com.bedrock.ac.SecretBox.encrypt(sec, mc);
+            SharedPreferences.Editor ed = prefs.edit().remove("deviceSecret");
+            if (enc.isEmpty()) ed.putString("deviceSecret", sec); else ed.putString("deviceSecretEnc", enc);
+            ed.apply();
+        } catch (Exception e) { prefs.edit().putString("deviceSecret", sec).apply(); }
+    }
+
     // ---------- 网络（同原协议） ----------
     private static String hmacHex(String secret, String msg) {
         try {
@@ -363,7 +391,8 @@ public final class GuardService extends Service {
             if (code == 200) {
                 String sec = new JSONObject(txt).optString("deviceSecret", "");
                 if (sec.length() >= 32) {
-                    prefs.edit().putString("deviceSecret", sec).putString("dbgEnroll", "注册成功（" + sec.length() + " 位密钥）").apply();
+                    writeSecret(sec, mc);
+                    prefs.edit().putString("dbgEnroll", "注册成功（" + sec.length() + " 位密钥）").apply();
                     return sec;
                 }
             }
@@ -392,7 +421,7 @@ public final class GuardService extends Service {
             }
             if (code == 403 || code == 404) {
                 // 服务端对「未注册」统一返回 403 forbidden（防枚举）：清本地密钥后重新走注册
-                prefs.edit().remove("deviceSecret").apply();
+                prefs.edit().remove("deviceSecret").remove("deviceSecretEnc").apply();
                 updateStatus("设备未注册：正在重新注册…", "设备未注册");
             } else if (code == 503) {
                 updateStatus("服务端未配置 challenge 密钥（503）：请联系服主", "challenge 服务不可用（503）");
@@ -414,7 +443,7 @@ public final class GuardService extends Service {
             com.bedrock.ac.client.AndroidProbe probeSvc = new com.bedrock.ac.client.AndroidProbe(ctx);
             String mc = probeSvc.machineCode();
             String devCls = probeSvc.harmonyClass();
-            String sec = prefs.getString("deviceSecret", "");
+            String sec = readSecret(mc);
             if (sec == null) sec = "";
             if (sec.isEmpty()) {
                 sec = enrollDevice(nm, host, key, mc);
@@ -424,7 +453,7 @@ public final class GuardService extends Service {
             if (sec.isEmpty()) return false;
             String challenge = fetchChallenge(nm, host, key, mc);
             if (challenge.isEmpty()) {
-                if (prefs.getString("deviceSecret", "").isEmpty()) {
+                if (readSecret(mc).isEmpty()) {
                     sec = enrollDevice(nm, host, key, mc);
                     if (sec.isEmpty()) return false;
                     challenge = fetchChallenge(nm, host, key, mc);

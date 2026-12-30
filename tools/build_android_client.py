@@ -27,9 +27,9 @@ LEGACY_INS = PKG / "需安装版"
 WORK = pathlib.Path(tempfile.gettempdir()) / "_bedrock_android_build"
 
 EDITIONS = {
-    "personal": {"dir": "个人版", "apk": "BedrockAC-个人版.apk", "label": "BedrockAC 个人版", "ver": ("15", "1.0.8-personal")},
-    "server": {"dir": "服务器版", "apk": "BedrockAC-服务器版.apk", "label": "BedrockAC 服务器版", "ver": ("14", "1.0.8-server")},
-    "public": {"dir": "公开版", "apk": "BedrockAC-公开版.apk", "label": "BedrockAC 公开版", "ver": ("13", "1.0.8")},
+    "personal": {"dir": "个人版", "apk": "BedrockAC-个人版.apk", "label": "BedrockAC 个人版", "ver": ("18", "1.0.9-personal")},
+    "server": {"dir": "服务器版", "apk": "BedrockAC-服务器版.apk", "label": "BedrockAC 服务器版", "ver": ("17", "1.0.9-server")},
+    "public": {"dir": "公开版", "apk": "BedrockAC-公开版.apk", "label": "BedrockAC 公开版", "ver": ("16", "1.0.9")},
 }
 
 
