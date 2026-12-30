@@ -61,7 +61,7 @@ TROUBLESHOOTING = [
 PUBLIC_SOURCES = [
     ("p_guide", "使用指南（快速上手）", "入门", "面板 / 封禁 / 用户设备 / 处罚 / 公告 / 申诉 / 回放", "help_src/public/guide.md"),
     ("p_deploy", "服主部署教学", "入门", "从零部署反作弊服务端、面板与客户端", "help_src/public/deploy.md"),
-    ("p_versions", "版本与获取方式", "入门", "主流公开版包含内容、客户端渠道与获取方式", "help_src/public/versions.md"),
+    ("p_versions", "版本与获取方式", "入门", "主流公开版包含内容、客户端渠道与密钥获取说明", "help_src/public/versions.md"),
     ("p_punish", "处罚规则", "核心功能", "任何外挂一律封禁（3 秒内完成）+ 重复命中按阶梯加一层", "help_src/public/punish.md"),
     ("p_client_download", "客户端下载", "入门", "公开版直接下载 + 服务器版填客户端密钥解锁", "help_src/public/client_download.md"),
     ("p_replay", "3D 回放与封禁证据", "核心功能", "轨迹回放、方块快照与自动视频", "help_src/public/replay.md"),
@@ -367,11 +367,11 @@ def build_downloads_html(mode="public"):
         f'<section class="dl-section"><div class="dl-head"><h3>{esc(ch_srv[1])}</h3>'
         f'<span class="dl-sub">{esc(ch_srv[2])}</span></div>'
         '<div class="dl-gate" id="srvDlGate">'
-        '<input id="srvKeyInp" type="password" placeholder="填写本服务器客户端密钥（向服主获取）" autocomplete="off">'
+        '<input id="srvKeyInp" type="password" placeholder="填写本服务器客户端密钥（向所在服务器服主/管理员获取）" autocomplete="off">'
         '<button id="srvKeyBtn" type="button">生成此服务器专用下载</button>'
         '<span class="dl-msg" id="srvKeyMsg"></span></div>'
         '<div class="dl-grid" id="srvDlOut" style="margin-top:10px"></div>'
-        '<p class="muted dl-tip">密钥不正确时不会显示下载；密钥请向服主获取（仓库 Issues）。</p></section>')
+        '<p class="muted dl-tip">密钥不正确时不会显示下载；客户端密钥请向所在服务器的服主/管理员获取（每台服务器各不相同）。</p></section>')
     return ('<div class="dl-center">' + "\n".join(parts)
             + '<p class="muted dl-tip">下载完成后请核对校验值；Android 安装 APK 需允许「安装未知应用」。'
             + '已安装客户端可在应用内检查更新。</p></div>')
@@ -392,7 +392,7 @@ let LAST_SHOWN='home';
 function plain(html){ const d=document.createElement('div'); d.innerHTML=html; return (d.textContent||'').replace(/\s+/g,' '); }
 function editionBanner(){
   const e=EDITIONS[EDITION]||EDITIONS.server;
-  const extra = EDITION==='public' ? '<br>获取方式：加 QQ <b>000000000</b>（主流公开版获取与服主部署协助）' : '';
+  const extra = EDITION==='public' ? '<br>获取方式：客户端密钥请向所在服务器的服主/管理员获取；公开版客户端可在「客户端下载」页直接下载，源码见开源仓库。' : '';
   return '<div class="edition-banner"><span class="eb-tag">文档版本</span><b>'+e.label+'</b> · '+e.desc+extra+'</div>';
 }
 function applyEdition(){
@@ -644,7 +644,7 @@ def html_page(rules, articles, pub_articles):
 <div class="cards">
   <a class="card" href="#article/p_guide"><b>{ico_start}快速上手</b><span>面板功能、封禁 / 用户设备 / 处罚 / 公告 / 申诉 / 回放</span></a>
   <a class="card" href="#article/p_deploy"><b>{ico_deploy}服主部署教学</b><span>从零部署服务端、面板与客户端</span></a>
-  <a class="card" href="#article/p_versions"><b>{ico_deploy}版本与获取方式</b><span>主流公开版内容、客户端渠道与联系方式</span></a>
+  <a class="card" href="#article/p_versions"><b>{ico_deploy}版本与获取方式</b><span>主流公开版内容、客户端渠道与获取说明</span></a>
   <a class="card" href="#article/p_punish"><b>{ico_rule}处罚规则</b><span>任何外挂一律封禁（3 秒内）；重复命中按阶梯加一层</span></a>
   <a class="card" href="#article/p_client_download"><b>{ico_dl}客户端下载</b><span>公开版直接下载；服务器版填本服客户端密钥解锁</span></a>
   <a class="card" data-go="rules"><b>{ico_shield}检测能力</b><span>查看全部 {rule_count} 类检测能力概述</span></a>
@@ -654,7 +654,7 @@ def html_page(rules, articles, pub_articles):
 </div>
 <h2>常用入口</h2>
 <table class="tbl"><tbody>
-<tr><td style="width:170px"><b>获取方式</b></td><td>通过仓库 Issues 联系维护者（获取主流公开版、安装包或部署协助）</td></tr>
+<tr><td style="width:170px"><b>获取方式</b></td><td>客户端密钥请向<b>所在服务器的服主/管理员</b>获取（每台服务器独立）；公开版客户端可在「客户端下载」页直接下载；源码与构建脚本见开源仓库 README</td></tr>
 <tr><td><b>管理面板</b></td><td>部署后浏览器打开你的面板域名 → 「管理登录」→ 输入管理员密钥</td></tr>
 <tr><td><b>玩家进服提示</b></td><td>每次进服看到「[BedrockAC] 本服务器已启用反作弊保护，继续游戏即表示同意接受客户端安全检测。」</td></tr>
 <tr><td><b>控制台开关</b></td><td><code>fzbop on</code>：OP 豁免任何检测与处罚（默认）；<code>fzbop off</code>：OP 也按普通玩家检测与处罚</td></tr>
