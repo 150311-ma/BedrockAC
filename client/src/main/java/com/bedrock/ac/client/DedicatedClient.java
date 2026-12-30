@@ -50,7 +50,7 @@ import java.util.concurrent.TimeUnit;
 public final class DedicatedClient extends JFrame {
 
     private static final String APP_NAME = "BedrockAC 专用客户端";
-    private static final String VERSION = "1.0.9";
+    private static final String VERSION = "1.0.10";
 
     private static final Color BG = new Color(15, 23, 42);
     private static final Color CARD = new Color(22, 31, 49);
