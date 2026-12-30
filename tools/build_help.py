@@ -39,7 +39,6 @@ TROUBLESHOOTING = [
     ("提示「检测到异常行为（……），已记录」会被封吗", "这种只是辅助信息提示，不封禁也不踢出；若伴随封禁提示则以封禁为准。"),
     ("换手机 / 换电脑了怎么办", "在新设备打开客户端，填相同玩家名并点「开始保护」；若提示超出绑定数量，请联系管理员在后台解绑旧设备。"),
     ("客户端怎么更新", "jar 版会自动更新（先备份旧版再装新版，失败自动恢复）；Windows / Android 在「客户端下载（本服务器专用版）」页重新下载安装最新版即可。"),
-    ("「客户端密钥」是什么、在哪拿", "用于连接本服务器保护服务的密钥，向服主 / 管理员获取（文档里不公开写入）。本服务器专用版客户端已预置，无需手填；使用公开版客户端时才需要填。"),
     ("公告在哪里看", "进游戏、管理面板、专用客户端都会显示服务器公告。"),
 ]
 # 公开版专属文章（与服务器自用文档完全分离，不包含任何具体服务器内容）
@@ -370,7 +369,7 @@ const elArt = document.getElementById('content');
 let EDITION='server';
 try{ const _e=localStorage.getItem('bedrockac_help_edition'); if(_e==='public'||_e==='server') EDITION=_e; }catch(e){}
 const EDITIONS={
-  server:{ label:'本服务器专版', desc:'本服务器玩家指南：进服与客户端、误报分辨、申诉流程（不含部署教学）' },
+  server:{ label:'本服务器专版', desc:'本服务器专用玩家指南：进服与客户端、误报分辨、申诉流程' },
   public:{ label:'主流公开版', desc:'面向服主与开发者：部署教学、版本与获取方式、客户端分发' }
 };
 const byIdServer={}; (DATA.articles||[]).forEach(a=>byIdServer[a.id]=a);
@@ -382,7 +381,7 @@ function editionBanner(){
   const e=EDITIONS[EDITION]||EDITIONS.server;
   const extra = EDITION==='public'
     ? '<br>获取方式：客户端密钥请向所在服务器的服主/管理员获取；公开版客户端可在「客户端下载」页直接下载，源码见开源仓库。'
-    : '<br>本服务器的地址、封禁查询面板与客户端密钥获取方式见「本服务器信息」。';
+    : '<br>本服务器的地址与封禁查询 / 申诉入口见「本服务器信息」。';
   return '<div class="edition-banner"><span class="eb-tag">文档版本</span><b>'+e.label+'</b> · '+e.desc+extra+'</div>';
 }
 function applyEdition(){
@@ -526,7 +525,6 @@ def server_tokens(text):
     for a, b in (
         ("%%SERVER_ADDR%%", si["addr"] or "以服务器公告为准"),
         ("%%PANEL_URL%%", si["panel"] or "本服务器封禁查询面板"),
-        ("%%CLIENT_KEY%%", "向服主 / 管理员获取"),   # 客户端密钥不写进帮助页（任何人可看页面源码）
     ):
         text = text.replace(a, b)
     return text
@@ -604,7 +602,6 @@ def html_page(rules, articles, pub_articles):
 <table class="tbl"><tbody>
 <tr><td style="width:180px"><b>服务器地址</b></td><td><code>%%SERVER_ADDR%%</code></td></tr>
 <tr><td><b>封禁查询 / 申诉</b></td><td>%%PANEL_URL%%（在「封禁处理」里搜自己的玩家名）</td></tr>
-<tr><td><b>客户端密钥</b></td><td>向服主 / 管理员获取（不公开写在文档里）—— 本服务器专用版客户端已预置，无需手填；用公开版客户端时才需要填写</td></tr>
 </tbody></table>
 <h2>玩家最常看的</h2>
 <ul>
