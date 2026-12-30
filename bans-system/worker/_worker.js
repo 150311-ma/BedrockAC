@@ -1268,7 +1268,37 @@ async function webUserOf(env, request) {
   if (!s || !s.user || Number(s.exp || 0) < Date.now()) return null;
   const accs = await loadObjKey(env, ACCOUNTS_KEY); const acc = accs[String(s.user).toLowerCase()];
   if (!acc) return null;
-  return { user: acc.user, role: acc.role === "admin" ? "admin" : "player" };
+  return {
+    user: acc.user, role: acc.role === "admin" ? "admin" : "player",
+    weight: accountWeight(acc), streak: Number(acc.streak) || 0,
+    correct: Number(acc.correct) || 0, wrong: Number(acc.wrong) || 0,
+    promotions: Number(acc.promotions) || 0, demotions: Number(acc.demotions) || 0,
+  };
+}
+const VOTE_PROMOTE_STREAK = 3, VOTE_DEMOTE_STREAK = 3, VOTE_WEIGHT_MIN = 0, VOTE_WEIGHT_MAX = 5;
+function accountWeight(acc) {
+  const w = Number(acc && acc.weight);
+  return Number.isFinite(w) ? Math.max(VOTE_WEIGHT_MIN, Math.min(VOTE_WEIGHT_MAX, w)) : 1;
+}
+/** 巡查复核定案后更新普通玩家战绩：连续正确 3 次权重 +1（上限 5）；连续错误 3 次权重 -1（下限 0）。 */
+async function accountApplyOutcome(env, user, correct) {
+  try {
+    const accs = await loadObjKey(env, ACCOUNTS_KEY);
+    const k = String(user || "").toLowerCase(); const acc = accs[k];
+    if (!acc) return;
+    let st = Number(acc.streak) || 0;
+    acc.weight = accountWeight(acc);
+    if (correct) { acc.correct = (Number(acc.correct) || 0) + 1; st = st >= 0 ? st + 1 : 1; }
+    else { acc.wrong = (Number(acc.wrong) || 0) + 1; st = st <= 0 ? st - 1 : -1; }
+    if (st >= VOTE_PROMOTE_STREAK) { acc.weight = Math.min(VOTE_WEIGHT_MAX, acc.weight + 1); st = 0; acc.promotions = (Number(acc.promotions) || 0) + 1; }
+    else if (st <= -VOTE_DEMOTE_STREAK) { acc.weight = Math.max(VOTE_WEIGHT_MIN, acc.weight - 1); st = 0; acc.demotions = (Number(acc.demotions) || 0) + 1; }
+    acc.streak = st;
+    accs[k] = acc; await saveObjKey(env, ACCOUNTS_KEY, accs);
+  } catch (e) { }
+}
+function mapDetailToCat(name) {
+  for (const c of PATROL_PUB_TYPES) { if ((PATROL_ADMIN_TYPES[c] || []).includes(name)) return c; }
+  return "";
 }
 async function newWebSession(env, user) {
   const sess = await loadObjKey(env, WSESS_KEY); const now = Date.now();
@@ -1290,7 +1320,7 @@ async function authRegister(env, request) {
   accs[k] = { user, salt, ph: await webSha256Hex(salt + ":" + pass + ":BedrockAC"), role: "player", at: Date.now() };
   await saveObjKey(env, ACCOUNTS_KEY, accs);
   const token = await newWebSession(env, user);
-  return json({ ok: true, user, role: "player", token });
+  return json({ ok: true, user, role: "player", token, weight: 1 });
 }
 async function authLogin(env, request) {
   let b = {}; try { b = await request.json(); } catch (e) { return json({ ok: false, error: "请求体非法" }, 400); }
@@ -1298,11 +1328,11 @@ async function authLogin(env, request) {
   const accs = await loadObjKey(env, ACCOUNTS_KEY); const acc = accs[k];
   if (!acc || (await webSha256Hex(acc.salt + ":" + pass + ":BedrockAC")) !== acc.ph) return json({ ok: false, error: "账号或密码错误" }, 401);
   const token = await newWebSession(env, acc.user);
-  return json({ ok: true, user: acc.user, role: acc.role === "admin" ? "admin" : "player", token });
+  return json({ ok: true, user: acc.user, role: acc.role === "admin" ? "admin" : "player", token, weight: accountWeight(acc) });
 }
 async function authMe(env, request) {
   const u = await webUserOf(env, request);
-  return u ? json({ ok: true, logged: true, user: u.user, role: u.role }) : json({ ok: true, logged: false });
+  return u ? json({ ok: true, logged: true, user: u.user, role: u.role, weight: u.weight, streak: u.streak, correct: u.correct, wrong: u.wrong, promotions: u.promotions, demotions: u.demotions }) : json({ ok: true, logged: false });
 }
 async function patrolUpsert(env, name, kind, by, reason) {
   const nm = String(name || "").trim().slice(0, 24); if (!nm) return null;
@@ -1358,7 +1388,8 @@ async function patrolList(env, request) {
       const c = Object.assign({}, e);
       delete c.detailWeights;
       if (c.catVoters) { const cnt = {}; Object.keys(c.catVoters).forEach((kk) => { cnt[kk] = Array.isArray(c.catVoters[kk]) ? c.catVoters[kk].length : 0; }); c.playerVoteCounts = cnt; delete c.catVoters; }
-      if (Array.isArray(c.recentVerdicts)) c.recentVerdicts = c.recentVerdicts.map((r) => { const x = Object.assign({}, r); delete x.detail; return x; });
+      if (c.catVotes) { const cnt = {}; Object.keys(c.catVotes).forEach((kk) => { const vv = c.catVotes[kk] || {}; let sum = 0; Object.keys(vv).forEach((uk) => { sum += Number(vv[uk]) || 0; }); cnt[kk] = sum; }); c.playerVoteCounts = cnt; delete c.catVotes; }
+      if (Array.isArray(c.recentVerdicts)) c.recentVerdicts = c.recentVerdicts.map((r) => { const x = Object.assign({}, r); delete x.detail; delete x.details; return x; });
       return c;
     });
   }
@@ -1462,6 +1493,15 @@ async function patrolReviewDecide(env, request) {
   }
   item.decidedAt = now; item.decidedBy = "管理员"; item.note = String(b.note || "").slice(0, 120);
   rv[id] = item; await saveObjKey(env, REVIEW_KEY, rv);
+  // 普通玩家战绩：复核成立 → 投票判违规的普通玩家记「正确」；驳回（不成立）→ 记「错误」；连续 3 次正确权重 +1，连续 3 次错误权重 -1
+  try {
+    const correct = (action === "uphold");
+    const voters = new Set();
+    for (const vv of (Array.isArray(item.verdicts) ? item.verdicts : [])) {
+      if (vv && vv.role === "player" && vv.by) voters.add(String(vv.by));
+    }
+    for (const uname of voters) await accountApplyOutcome(env, uname, correct);
+  } catch (eRep) { }
   return json({ ok: true, id, status: item.status, banId: banId || undefined });
 }
 
@@ -1476,52 +1516,60 @@ async function patrolTypes(env, request) {
 }
 async function patrolVerdict(env, request) {
   const admin = isAdminKeyReq(request, env);
-  const u = admin ? { user: "管理员", role: "admin" } : await webUserOf(env, request);
+  const u = admin ? { user: "管理员", role: "admin", weight: 5 } : await webUserOf(env, request);
   if (!u) return json({ ok: false, error: "请先登录巡查账号" }, 401);
   let b = {}; try { b = await request.json(); } catch (e) { return json({ ok: false, error: "请求体非法" }, 400); }
   const name = String(b.player || "").trim(), v = String(b.verdict || "");
   if (!name || (v !== "cheat" && v !== "clean")) return json({ ok: false, error: "参数非法" }, 400);
-  const now = Date.now();
-  const pat = await loadObjKey(env, PATROL_KEY); const k = name.toLowerCase();
-  let e = pat[k];
+  const now = Date.now(); const k = name.toLowerCase();
+  const pat = await loadObjKey(env, PATROL_KEY); let e = pat[k];
   if (!e) e = await patrolUpsert(env, name, u.role, u.user, "");
-  const w = u.role === "admin" ? 5 : 1;
   e.verdicts = e.verdicts || { cheat: 0, clean: 0 };
+  const w = admin ? 5 : Math.max(0, Number(u.weight == null ? 1 : u.weight));
   e.verdicts[v] = Math.min(999, (Number(e.verdicts[v]) || 0) + w);
-  let cat = "", detail = "";
+
+  // 多选违规类型：picks = [{cat, detail}]；普通玩家只接受 7 类模糊分类（detail 丢弃），管理员可选细节
+  let picks = [];
   if (v === "cheat") {
-    let inCat = String(b.type || b.cat || "").trim();
-    // 兼容直接传细节类型：管理员可以按细节映射回分类；普通玩家只接受 7 类模糊分类
-    if (u.role === "admin" && inCat && !PATROL_PUB_TYPES.includes(inCat)) {
-      for (const c of PATROL_PUB_TYPES) { if ((PATROL_ADMIN_TYPES[c] || []).includes(inCat)) { cat = c; detail = inCat; break; } }
+    const rawList = Array.isArray(b.picks) ? b.picks : (Array.isArray(b.types) ? b.types : null);
+    const pushPick = (catIn, detailIn) => {
+      let cat = String(catIn || "").trim(), detail = String(detailIn || "").trim();
+      if (admin && cat && !PATROL_PUB_TYPES.includes(cat)) {
+        const mapped = mapDetailToCat(cat);
+        if (mapped) { detail = cat; cat = mapped; }
+      }
+      if (!PATROL_PUB_TYPES.includes(cat)) cat = "异常行为";
+      if (!admin) detail = "";
+      else if (detail && !(PATROL_ADMIN_TYPES[cat] || []).includes(detail)) detail = "";
+      if (!picks.some((p) => p.cat === cat && p.detail === detail)) picks.push({ cat: cat, detail: detail });
+    };
+    if (rawList && rawList.length) {
+      for (const raw of rawList.slice(0, 12)) {
+        if (raw && typeof raw === "object") pushPick(raw.cat || raw.type, raw.detail);
+        else { const parts = String(raw || "").split("|"); pushPick(parts[0], parts[1]); }
+      }
     }
-    if (!cat) cat = PATROL_PUB_TYPES.includes(inCat) ? inCat : "异常行为";
-    if (u.role === "admin") {
-      let inDetail = String(b.detail || "").trim();
-      if (!inDetail && detail) inDetail = detail;
-      if (inDetail && (PATROL_ADMIN_TYPES[cat] || []).includes(inDetail)) detail = inDetail;
-      else detail = "";
-    } else {
-      detail = ""; // 普通玩家提交的细节一律忽略（看不到也不能选）
-    }
-    e.typeWeights = e.typeWeights || {};
-    e.typeWeights[cat] = Math.min(999, (Number(e.typeWeights[cat]) || 0) + w);
-    if (detail) {
-      e.detailWeights = e.detailWeights || {};
-      e.detailWeights[detail] = Math.min(999, (Number(e.detailWeights[detail]) || 0) + w);
+    if (!picks.length) pushPick(b.type || b.cat || "", b.detail || "");
+    e.typeWeights = e.typeWeights || {}; e.detailWeights = e.detailWeights || {};
+    for (const pp of picks) {
+      e.typeWeights[pp.cat] = Math.min(999, (Number(e.typeWeights[pp.cat]) || 0) + w);
+      if (pp.detail) e.detailWeights[pp.detail] = Math.min(999, (Number(e.detailWeights[pp.detail]) || 0) + w);
     }
   }
   e.recentVerdicts = Array.isArray(e.recentVerdicts) ? e.recentVerdicts : [];
   const rec = { by: u.user, role: u.role, verdict: v, at: now };
-  if (v === "cheat") { rec.cat = cat; if (detail) rec.detail = detail; }
+  if (v === "cheat") {
+    rec.cats = picks.map((p) => p.cat);
+    rec.cat = picks[0].cat;
+    if (picks.some((p) => p.detail)) { rec.details = picks.filter((p) => p.detail).map((p) => p.detail); rec.detail = picks[0].detail || ""; }
+  }
   e.recentVerdicts.push(rec);
   e.recentVerdicts = e.recentVerdicts.slice(-30);
-  e.updatedAt = Date.now(); pat[k] = e;
+  e.updatedAt = now; pat[k] = e;
   await saveObjKey(env, PATROL_KEY, pat);
 
   let reviewId = "", kicked = false, banned = false, triggered = false, needVotes = 0;
   if (v === "cheat") {
-    const catKey = cat || "异常行为";
     const upsertReview = async (status, extra) => {
       const rv = await loadObjKey(env, REVIEW_KEY);
       let item = Object.values(rv).find((x) => x && x.playerLower === k && x.status === "pending");
@@ -1530,19 +1578,30 @@ async function patrolVerdict(env, request) {
         item = { id: rid, player: name, playerLower: k, createdAt: now, updatedAt: now, status: status === "upheld" ? "upheld" : "pending", catWeights: {}, detailWeights: {}, verdicts: [], videoAt: 0, videoBy: "", decidedAt: 0, decidedBy: "", note: "", banId: "" };
         rv[rid] = item;
       }
-      item.catWeights = item.catWeights || {};
-      item.detailWeights = item.detailWeights || {};
-      item.catWeights[catKey] = Math.min(999, (Number(item.catWeights[catKey]) || 0) + w);
-      if (detail) item.detailWeights[detail] = Math.min(999, (Number(item.detailWeights[detail]) || 0) + w);
-      const extraW = (extra && Number(extra.extraWeight) > 0) ? Number(extra.extraWeight) : 0;
-      if (extraW) {
-        item.catWeights[catKey] = Math.min(999, (Number(item.catWeights[catKey]) || 0) + extraW);
-        if (detail) item.detailWeights[detail] = Math.min(999, (Number(item.detailWeights[detail]) || 0) + extraW);
+      item.catWeights = item.catWeights || {}; item.detailWeights = item.detailWeights || {};
+      for (const pp of picks) {
+        const addW = (extra && extra.crossedSum && extra.crossedSum[pp.cat] != null) ? Number(extra.crossedSum[pp.cat]) : w;
+        if (addW > 0) item.catWeights[pp.cat] = Math.min(999, (Number(item.catWeights[pp.cat]) || 0) + addW);
+        if (pp.detail && addW > 0) item.detailWeights[pp.detail] = Math.min(999, (Number(item.detailWeights[pp.detail]) || 0) + addW);
       }
       item.verdicts = Array.isArray(item.verdicts) ? item.verdicts : [];
-      item.verdicts.push({ by: u.user, role: u.role, cat: catKey, detail: detail || "", at: now, weight: w });
-      item.verdicts = item.verdicts.slice(-20);
-      if (status === "upheld") { item.status = "upheld"; item.decidedAt = now; item.decidedBy = u.user; if (extra && extra.banId) item.banId = extra.banId; if (extra && extra.note) item.note = extra.note; }
+      item.verdicts.push({ by: u.user, role: u.role, cats: picks.map((p) => p.cat), cat: picks[0].cat, details: picks.filter((p) => p.detail).map((p) => p.detail), detail: picks[0].detail || "", at: now, weight: w });
+      // 触发复核时，把此前同一分类已投票的普通玩家也记入本复核单（用于复核后统一更新战绩）
+      if (extra && Array.isArray(extra.extraVoters)) {
+        for (const eu of extra.extraVoters) {
+          const eul = String(eu || "").toLowerCase();
+          if (!eul || eul === String(u.user || "").toLowerCase()) continue;
+          if (!item.verdicts.some((v) => String((v && v.by) || "").toLowerCase() === eul)) {
+            item.verdicts.push({ by: eul, role: "player", cats: Object.keys(extra.crossedSum || {}), cat: Object.keys(extra.crossedSum || {})[0] || "", at: now, weight: Number((extra.crossedSum && extra.crossedSum[Object.keys(extra.crossedSum || {})[0]]) || 1) || 1 });
+          }
+        }
+      }
+      item.verdicts = item.verdicts.slice(-30);
+      if (status === "upheld") {
+        item.status = "upheld"; item.decidedAt = now; item.decidedBy = u.user;
+        if (extra && extra.banId) item.banId = extra.banId;
+        if (extra && extra.note) item.note = extra.note;
+      }
       item.updatedAt = now;
       const rkeys = Object.keys(rv);
       if (rkeys.length > 200) { rkeys.sort((a, b) => Number(rv[a].updatedAt || 0) - Number(rv[b].updatedAt || 0)); for (const kk of rkeys.slice(0, rkeys.length - 200)) delete rv[kk]; }
@@ -1561,56 +1620,77 @@ async function patrolVerdict(env, request) {
     };
 
     if (u.role === "admin") {
-      // 管理员权重最高：一次判违规即直接封禁（永久）+ 实时踢出，复核单直接记为成立留档
+      // 管理员权重最高：一次判违规（可多选类型）即直接永久封禁 + 踢出，复核单记为成立留档
       let banId = "";
       try {
         const allBans = await loadBans(env);
-        const existing = allBans.find((b) => b && b.state !== "unbanned" && b.nameLower === k && (b.expiresAt === null || Number(b.expiresAt) > now));
+        const existing = allBans.find((bb) => bb && bb.state !== "unbanned" && bb.nameLower === k && (bb.expiresAt === null || Number(bb.expiresAt) > now));
         if (existing) { banId = existing.id || ""; }
         else {
-          const cRes = await createBan(env, { name: name, reason: "巡查管理员判定违规：" + catKey + (detail ? "（" + detail + "）" : ""), durationMinutes: 0, by: "巡查管理员" }, "巡查管理员");
+          const why = "巡查管理员判定违规：" + picks.map((p) => p.cat + (p.detail ? "（" + p.detail + "）" : "")).join("、");
+          const cRes = await createBan(env, { name: name, reason: why, durationMinutes: 0, by: "巡查管理员" }, "巡查管理员");
           try { const cj = await cRes.json(); banId = String((cj && cj.id) || ""); } catch (eId) { }
           banned = true;
         }
       } catch (eBan) { }
       const queuedKick = await enqueueKick("巡查判定违规（管理员直接封禁）");
-      kicked = banned || queuedKick; // 已封禁时 createBan 自身已入队 kick
+      kicked = banned || queuedKick;
       try { const it = await upsertReview("upheld", { banId: banId }); if (it) reviewId = it.id; } catch (eRv) { }
     } else {
-      // 普通玩家权重 1：同一分类需要至少 3 位不同普通玩家给出相同判决 → 才实时踢出并送入复核
-      e.catVoters = (e.catVoters && typeof e.catVoters === "object") ? e.catVoters : {};
-      const voters = Array.isArray(e.catVoters[catKey]) ? e.catVoters[catKey].slice() : [];
+      // 普通玩家：每个分类累计「不同账号的权重和」；同一分类权重和 ≥3 才触发踢出并进入复核
+      e.catVotes = (e.catVotes && typeof e.catVotes === "object") ? e.catVotes : {};
       const ukey = String(u.user || "").toLowerCase();
-      if (ukey && !voters.includes(ukey)) voters.push(ukey);
-      e.catVoters[catKey] = voters.slice(0, 50);
+      const crossedSum = {};
+      let needMax = 0;
+      for (const pp of picks) {
+        const votes = (e.catVotes[pp.cat] && typeof e.catVotes[pp.cat] === "object") ? e.catVotes[pp.cat] : {};
+        if (ukey) votes[ukey] = Math.max(0, w);
+        e.catVotes[pp.cat] = votes;
+        let sum = 0; for (const vk of Object.keys(votes)) sum += Number(votes[vk]) || 0;
+        if (w > 0 && sum >= 3) crossedSum[pp.cat] = sum;
+        else needMax = Math.max(needMax, Math.max(0, 3 - sum));
+      }
       pat[k] = e;
       await saveObjKey(env, PATROL_KEY, pat);
-      const need = Math.max(0, 3 - voters.length);
-      if (voters.length >= 3) {
-        const hasPending = Object.values(await loadObjKey(env, REVIEW_KEY)).some((x) => x && x.playerLower === k && x.status === "pending");
-        if (!hasPending) {
-          // 把此前 2 位同分类玩家的票一并计入复核单（本次 upsert 已加 1 票，补差 extraWeight）
-          try { const it = await upsertReview("pending", { extraWeight: Math.max(0, voters.length - w) }); if (it) reviewId = it.id; } catch (eRv) { }
-          kicked = await enqueueKick("巡查判定违规（3 位玩家一致判定，待复核）");
-          triggered = true;
+      const crossedCats = Object.keys(crossedSum);
+      if (crossedCats.length) {
+        const rvNow = await loadObjKey(env, REVIEW_KEY);
+        const pendingItem = Object.values(rvNow).find((x) => x && x.playerLower === k && x.status === "pending");
+        if (pendingItem) {
+          triggered = true; reviewId = pendingItem.id;
+          try {
+            pendingItem.catWeights = pendingItem.catWeights || {};
+            for (const cc of crossedCats) pendingItem.catWeights[cc] = Math.max(Number(pendingItem.catWeights[cc]) || 0, Number(crossedSum[cc]) || 0);
+            pendingItem.verdicts = Array.isArray(pendingItem.verdicts) ? pendingItem.verdicts : [];
+            pendingItem.verdicts.push({ by: u.user, role: u.role, cats: picks.map((p) => p.cat), at: now, weight: w });
+            pendingItem.verdicts = pendingItem.verdicts.slice(-30);
+            pendingItem.updatedAt = now; rvNow[pendingItem.id] = pendingItem;
+            await saveObjKey(env, REVIEW_KEY, rvNow);
+          } catch (eRv0) { }
         } else {
+          try {
+            const allVoters = [];
+            for (const cc of crossedCats) { const vv = e.catVotes[cc] || {}; for (const uv of Object.keys(vv)) { if (w > 0 && !allVoters.includes(uv)) allVoters.push(uv); } }
+            const it = await upsertReview("pending", { crossedSum: crossedSum, extraVoters: allVoters });
+            if (it) reviewId = it.id;
+          } catch (eRv) { }
+          kicked = await enqueueKick("巡查判定违规（3 位玩家一致判定，待复核）");
           triggered = true;
         }
       } else {
-        needVotes = need;
-      }
-      if (triggered) {
-        // 已进复核：后续其他玩家/管理员的判违规会继续累计到复核单
-        try {
-          const rv = await loadObjKey(env, REVIEW_KEY);
-          const it = Object.values(rv).find((x) => x && x.playerLower === k && x.status === "pending");
-          if (it) { reviewId = it.id; }
-        } catch (eRv2) { }
+        needVotes = needMax;
       }
     }
   }
-  return json({ ok: true, verdicts: e.verdicts, weight: w, type: cat || undefined, detail: u.role === "admin" && detail ? detail : undefined, reviewId: reviewId || undefined, kicked, banned, triggered, needVotes: needVotes || undefined });
+  return json({
+    ok: true, verdicts: e.verdicts, weight: w, weightUsed: w,
+    type: picks[0] ? picks[0].cat : undefined,
+    detail: (admin && picks[0] && picks[0].detail) ? picks[0].detail : undefined,
+    picks: picks.length ? picks : undefined,
+    reviewId: reviewId || undefined, kicked, banned, triggered, needVotes: needVotes || undefined,
+  });
 }
+
 async function bdsLive(env, request) {
   if (!safeEq(request.headers.get("x-api-key") || "", env.BDS_KEY || "")) return json({ error: "unauthorized" }, 401);
   let b = {}; try { b = await request.json(); } catch (e) { return json({ ok: false, error: "bad json" }, 400); }

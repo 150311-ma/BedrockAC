@@ -3779,6 +3779,18 @@ function ptFillTypeSelect(sel, keep) {
   sel.innerHTML = ptTypeOptionsHtml(keep || sel.value || '');
   if (keep) sel.value = keep;
 }
+function ptPicksFromSelect(sel) {
+  const out = [];
+  if (sel && sel.options) {
+    Array.prototype.slice.call(sel.options).forEach((o) => {
+      if (!o.selected) return;
+      const t = ptSplitType(o.value);
+      out.push({ cat: t.type || '异常行为', detail: (AKEY && t.detail) ? t.detail : '' });
+    });
+  }
+  if (!out.length) out.push({ cat: '异常行为', detail: '' });
+  return out;
+}
 function ptSplitType(v) {
   const raw = String(v || '');
   const i = raw.indexOf('|');
@@ -3790,14 +3802,14 @@ async function ptRefreshMe() {
   try {
     const r = await fetch('/api/auth/me', { headers: ptHeaders() });
     const j = await r.json();
-    PT_ME = (j && j.logged) ? { user: j.user, role: j.role } : null;
+    PT_ME = (j && j.logged) ? { user: j.user, role: j.role, weight: (j.weight == null ? 1 : j.weight), streak: j.streak || 0, correct: j.correct || 0, wrong: j.wrong || 0 } : null;
   } catch (e) { PT_ME = null; }
   ptRenderWho();
 }
 function ptRenderWho() {
   const el = $('ptWho'); if (!el) return;
   if (AKEY) el.textContent = '管理员已登录（巡查权限：管理员，举报/投票权重 5）' + (PT_ME ? ' · 同时登录巡查账号 ' + PT_ME.user : '');
-  else if (PT_ME) el.textContent = '已登录巡查账号：' + PT_ME.user + '（普通玩家，举报/投票权重 1）';
+  else if (PT_ME) el.textContent = '已登录巡查账号：' + PT_ME.user + '（普通玩家，当前判定权重 ' + (PT_ME.weight == null ? 1 : PT_ME.weight) + ' · 连续正确 ' + (PT_ME.streak > 0 ? PT_ME.streak : 0) + '/3 · 连续错误 ' + (PT_ME.streak < 0 ? -PT_ME.streak : 0) + '/3 · 正确 ' + (PT_ME.correct || 0) + ' 次 / 错误 ' + (PT_ME.wrong || 0) + ' 次）';
   else el.textContent = '未登录巡查账号（账号密码与 Minecraft 账号不绑定；可注册普通玩家账号举报与巡查）';
   const ob = $('ptOutBtn'); if (ob) ob.classList.toggle('hide', !PT_ME);
 }
@@ -3808,7 +3820,7 @@ async function ptLogin(reg) {
   try {
     const j = await ptApi(reg ? '/api/auth/register' : '/api/auth/login', { method: 'POST', body: JSON.stringify({ user: u, pass: p }) });
     PT_TOKEN = j.token || '';
-    PT_ME = { user: j.user, role: j.role || 'player' };
+    PT_ME = { user: j.user, role: j.role || 'player', weight: (j.weight == null ? 1 : j.weight), streak: 0, correct: 0, wrong: 0 };
     try { localStorage.setItem('bb_pt_token', PT_TOKEN); } catch (e) { }
     $('ptPass').value = '';
     ptRenderWho();
@@ -3849,7 +3861,7 @@ function ptVerdictText(e) {
   const lines = ['违规 ' + (v.cheat || 0) + ' · 无违规 ' + (v.clean || 0)];
   const pv = e.playerVoteCounts || (e.catVoters ? Object.fromEntries(Object.keys(e.catVoters).map((k) => [k, (e.catVoters[k] || []).length])) : {});
   const pvCats = Object.keys(pv);
-  if (pvCats.length) lines.push('玩家判违规（需 3 人同分类）: ' + pvCats.map((c) => c + ' ' + pv[c] + '/3').join(' / '));
+  if (pvCats.length) lines.push('玩家判违规权重（同分类需 ≥3）: ' + pvCats.map((c) => c + ' ' + pv[c] + '/3').join(' / '));
   const tw = e.typeWeights || {};
   const cats = Object.keys(tw);
   if (cats.length) lines.push('违规类型: ' + cats.map((c) => c + ' ' + tw[c]).join(' / '));
@@ -3894,10 +3906,11 @@ async function loadPatrol() {
       };
       tdA.appendChild(mk('第一视角巡查', 'btn-primary', () => ptStartLive(e.name)));
       const sel = document.createElement('select');
-      sel.className = 'form-control'; sel.style.cssText = 'max-width:210px;display:inline-block;margin:0 4px 4px 0;padding:4px 6px;font-size:12px;';
+      sel.className = 'form-control'; sel.multiple = true; sel.size = 3; sel.title = '违规类型（可多选，Ctrl/Shift 多选）';
+      sel.style.cssText = 'max-width:215px;display:inline-block;margin:0 4px 4px 0;padding:4px 6px;font-size:12px;vertical-align:top;';
       sel.innerHTML = ptTypeOptionsHtml('');
       tdA.appendChild(sel);
-      tdA.appendChild(mk('判违规', 'btn-danger', () => ptVerdict(e.name, 'cheat', sel.value)));
+      tdA.appendChild(mk('判违规', 'btn-danger', () => ptVerdict(e.name, 'cheat', sel)));
       tdA.appendChild(mk('判无违规', 'btn-default', () => ptVerdict(e.name, 'clean', '')));
       if (AKEY) tdA.appendChild(mk('封禁', 'btn-danger', async () => {
         if (!confirm('永久封禁巡查对象 ' + e.name + '？')) return;
@@ -3917,13 +3930,15 @@ async function loadPatrol() {
 async function ptVerdict(name, verdict, typeVal) {
   try {
     const body = { player: name, verdict: verdict };
+    let picks = [];
     if (verdict === 'cheat') {
-      const t = ptSplitType(typeVal);
-      body.type = t.type || '异常行为';
-      if (AKEY && t.detail) body.detail = t.detail;
+      if (typeVal && typeVal.options) picks = ptPicksFromSelect(typeVal);
+      else { const t = ptSplitType(typeVal || ''); picks = [{ cat: t.type || '异常行为', detail: (AKEY && t.detail) ? t.detail : '' }]; }
+      body.picks = picks;
     }
     const j = await ptApi('/api/patrol/verdict', { method: 'POST', body: JSON.stringify(body) });
-    let tip = (verdict === 'cheat' ? ('判违规（' + (j.type || '') + (j.detail ? ' · ' + j.detail : '') + '）') : '判无违规') + ' 已记录，权重 +' + (j.weight || 1);
+    const pickTxt = picks.map((p) => p.cat + (p.detail ? '·' + p.detail : '')).join(' + ');
+    let tip = (verdict === 'cheat' ? ('判违规（' + pickTxt + '）') : '判无违规') + ' 已记录，本次权重 ' + (j.weight || 1);
     if (verdict === 'cheat') {
       if (j.banned) tip += ' · 管理员判定：已直接封禁';
       else if (j.kicked) tip += ' · 已实时踢出该玩家';
@@ -4179,7 +4194,7 @@ if ($('ptLoginBtn')) {
   $('ptReportBtn').onclick = ptSubmitReport;
   $('ptRefreshBtn').onclick = () => loadPatrol();
   $('ptLiveStop').onclick = ptStopLive;
-  if ($('ptLiveCheat')) $('ptLiveCheat').onclick = () => { if (PT_LIVE.player) ptVerdict(PT_LIVE.player, 'cheat', $('ptLiveType').value); };
+  if ($('ptLiveCheat')) $('ptLiveCheat').onclick = () => { if (PT_LIVE.player) ptVerdict(PT_LIVE.player, 'cheat', $('ptLiveType')); };
   if ($('ptLiveClean')) $('ptLiveClean').onclick = () => { if (PT_LIVE.player) ptVerdict(PT_LIVE.player, 'clean', ''); };
   if ($('ptReviewRefresh')) $('ptReviewRefresh').onclick = () => loadPatrolReviews();
   if ($('ptRvClose')) $('ptRvClose').onclick = () => $('ptReviewModal').classList.add('hide');
