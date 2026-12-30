@@ -1955,7 +1955,7 @@ function route() {
     if (!AKEY) { location.hash = '#/admin'; return; }
     show('pagePunish'); loadPunish();
   }
-  else if (h.startsWith('#/changelog')) { show('pageChangelog'); }
+  else if (h.startsWith('#/changelog')) { if (!AKEY) { location.hash = '#/admin'; return; } show('pageChangelog'); }
   else if (h.startsWith('#/admin')) { if (AKEY) { location.hash = '#/bans'; return; } show('pageAdmin'); }
   else { show('pageHome'); loadList(); }
 }
