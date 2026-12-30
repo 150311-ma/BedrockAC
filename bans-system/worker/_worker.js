@@ -2094,27 +2094,7 @@ async function clientUpdateApk(env, url) {
  * 未命中再读 KV。大 JSON/二进制放 KV 的冷读慢，边缘缓存后下载速度明显提升。
  */
 async function readDlChunk(env, reqUrl, kvKey) {
-  let cache = null;
-  try { if (typeof caches !== "undefined" && caches && caches.default) cache = caches.default; } catch (e) { cache = null; }
-  const cacheKey = new URL("/__dlchunk/" + encodeURIComponent(kvKey), reqUrl.origin).toString();
-  if (cache) {
-    try {
-      const hit = await cache.match(cacheKey);
-      if (hit) {
-        const ab = await hit.arrayBuffer();
-        if (ab && ab.byteLength) return ab;
-      }
-    } catch (e) { }
-  }
-  const buf = await env.BANS.get(kvKey, "arrayBuffer");
-  if (buf && cache) {
-    try {
-      await cache.put(cacheKey, new Response(buf.slice(0), {
-        headers: { "content-type": "application/octet-stream", "cache-control": "public, max-age=86400" },
-      }));
-    } catch (e) { }
-  }
-  return buf;
+  return await env.BANS.get(kvKey, "arrayBuffer");
 }
 
 async function serveClientDownload(env, request, url) {
@@ -2132,19 +2112,62 @@ async function serveClientDownload(env, request, url) {
     "content-type": String(meta.contentType || "application/octet-stream"),
     "content-disposition": "attachment; filename=\"download.bin\"; filename*=UTF-8''" + encodeURIComponent(filename),
     "content-length": String(meta.size),
+    "accept-ranges": "bytes",
     "cache-control": "public, max-age=3600",
     "x-content-type-options": "nosniff",
   };
   if (request.method === "HEAD") return new Response(null, { status: 200, headers });
   const chunks = Math.max(1, Number(meta.chunks) || 1);
   const prefix = "dl:" + channel + ":" + id + ":";
+  const totalSize = Number(meta.size) || 0;
+  const CHUNK_BYTES = 4 * 1024 * 1024;
+  const chunkBytes = chunks === 1 ? totalSize : CHUNK_BYTES;
+  // Range 请求（支持浏览器/更新器多线程分片并发下载）：只读覆盖到的那几个 KV 分块并切片返回 206
+  const rangeHdr = request.headers.get("range") || "";
+  const rm = /^bytes=(\d+)-(\d*)$/.exec(rangeHdr.trim());
+  if (rm) {
+    const start = Number(rm[1]);
+    let end = rm[2] === "" ? totalSize - 1 : Number(rm[2]);
+    if (!Number.isFinite(start) || start < 0 || start >= totalSize) {
+      return new Response(null, { status: 416, headers: { "content-range": "bytes */" + totalSize } });
+    }
+    if (!Number.isFinite(end) || end >= totalSize) end = totalSize - 1;
+    if (end < start) end = start;
+    const want = end - start + 1;
+    try {
+      const c0 = Math.floor(start / chunkBytes), c1 = Math.floor(end / chunkBytes);
+      const bufs = [];
+      for (let ci = c0; ci <= c1; ci++) {
+        const b = await readDlChunk(env, url, prefix + ci);
+        if (!b) return json({ ok: false, error: "file_missing" }, 404);
+        bufs.push(b);
+      }
+      const out = new Uint8Array(want);
+      let off = 0;
+      for (let ci = c0; ci <= c1; ci++) {
+        const chunkStart = ci * chunkBytes;
+        const b = new Uint8Array(bufs[ci - c0]);
+        const from = Math.max(0, start - chunkStart);
+        const to = Math.min(b.length, end - chunkStart + 1);
+        if (to > from) { out.set(b.subarray(from, to), off); off += (to - from); }
+      }
+      const rh = Object.assign({}, headers, {
+        "content-length": String(want),
+        "content-range": "bytes " + start + "-" + end + "/" + totalSize,
+        "accept-ranges": "bytes",
+      });
+      return new Response(out, { status: 206, headers: rh });
+    } catch (eR) {
+      return json({ ok: false, error: "range_failed" }, 500);
+    }
+  }
   if (chunks === 1) {
     const buf = await readDlChunk(env, url, prefix + "0");
     if (!buf) return json({ ok: false, error: "file_missing" }, 404);
     return new Response(buf, { status: 200, headers });
   }
-  // 多分块：并发预取（隐藏 KV 读延迟）+ 边缘 Cache API 缓存每个分块（第二次下载直接命中边缘缓存）
-  const PREFETCH = 4;
+  // 多分块：并发预取（6 路，隐藏 KV 读延迟）
+  const PREFETCH = 6;
   const inflight = new Map();
   const kick = (i) => {
     if (i < chunks && !inflight.has(i)) {

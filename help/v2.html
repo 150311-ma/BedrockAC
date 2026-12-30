@@ -365,6 +365,64 @@ if(_sel){
   _sel.onchange=function(){ EDITION=_sel.value; try{ localStorage.setItem('bedrockac_help_edition',EDITION); }catch(e){} applyEdition(); show('home', false); if(location.hash && location.hash!=='#article/home') history.replaceState(null,'','#article/home'); if(window.__loadAnn) window.__loadAnn(); };
 }
 window.addEventListener('hashchange', ()=>{ const m=location.hash.match(/^#article\/(.+)$/); show(m?m[1]:'home', false); });
+// ── 客户端下载：分片并发下载（8 路 Range 并发，绕开单连接 KV 读慢；失败自动回退原生下载） ──
+function dlFmt(n){ n=Number(n)||0; return n>=1048576 ? (n/1048576).toFixed(1)+' MB' : (n>=1024 ? Math.round(n/1024)+' KB' : n+' B'); }
+async function startDlParallel(a){
+  const href=a.getAttribute('href'); if(!href) return;
+  const btn=a.querySelector('.dl-btn'); const card=a;
+  let prog=card.querySelector('.dl-progress'); if(!prog){ prog=document.createElement('span'); prog.className='dl-progress'; prog.setAttribute('style','font-size:12px;color:#00a155;font-weight:600;'); btn && btn.parentNode && btn.parentNode.insertBefore(prog, btn); }
+  const orig=btn?btn.textContent:'下载';
+  const setBtn=(t)=>{ if(btn) btn.textContent=t; };
+  try{
+    prog.textContent='准备中…'; setBtn('下载中…');
+    const head=await fetch(href,{method:'HEAD',cache:'no-store'});
+    const total=Number(head.headers.get('content-length')||0);
+    if(!head.ok || !total) throw new Error('HEAD 失败');
+    let fname='download.bin';
+    const cd=head.headers.get('content-disposition')||'';
+    const m1=/filename\*=UTF-8''([^;]+)/i.exec(cd); const m2=/filename="?([^";]+)"?/i.exec(cd);
+    try{ fname=decodeURIComponent((m1&&m1[1]) || (m2&&m2[1]) || 'download.bin'); }catch(e){ }
+    const N=total < 8*1024*1024 ? 4 : 8;
+    const parts=new Array(N); let done=0; const t0=performance.now(); let lastUi=0;
+    const upd=()=>{
+      const pct=Math.min(100, Math.floor(done*100/total));
+      const sp=done/Math.max(0.2,(performance.now()-t0)/1000);
+      prog.textContent='并发下载 '+pct+'% · '+dlFmt(done)+' / '+dlFmt(total)+' · '+dlFmt(sp)+'/s（'+N+' 路）';
+    };
+    const fetchPart=async(i)=>{
+      const start=Math.floor(total*i/N), end=Math.floor(total*(i+1)/N)-1;
+      for(let attempt=0; attempt<4; attempt++){
+        try{
+          const r=await fetch(href,{headers:{'Range':'bytes='+start+'-'+end},cache:'no-store'});
+          if(r.status!==206) throw new Error('HTTP '+r.status);
+          const reader=r.body && r.body.getReader ? r.body.getReader() : null;
+          if(!reader){ const ab=await r.arrayBuffer(); done+=ab.byteLength; parts[i]=ab; upd(); return; }
+          const chunks=[]; let got=0;
+          while(true){ const {done:d,value}=await reader.read(); if(d) break; if(value){ chunks.push(value); got+=value.byteLength; done+=value.byteLength; if(performance.now()-lastUi>150){ lastUi=performance.now(); upd(); } } }
+          const buf=new Uint8Array(got); let off=0; for(const c of chunks){ buf.set(c,off); off+=c.byteLength; }
+          if(got!==(end-start+1)) throw new Error('分片长度不符 '+got);
+          parts[i]=buf; upd(); return;
+        }catch(e){ if(attempt===3) throw e; await new Promise(r=>setTimeout(r,600*(attempt+1))); }
+      }
+    };
+    await Promise.all(Array.from({length:N},(_,i)=>fetchPart(i)));
+    const blob=new Blob(parts,{type:'application/octet-stream'});
+    const url=URL.createObjectURL(blob);
+    const tmp=document.createElement('a'); tmp.href=url; tmp.download=fname; document.body.appendChild(tmp); tmp.click(); tmp.remove();
+    setTimeout(()=>URL.revokeObjectURL(url), 60000);
+    prog.textContent='下载完成 · '+dlFmt(total); setBtn('已下载');
+    setTimeout(()=>{ setBtn(orig); prog.textContent=''; }, 4000);
+  }catch(e){
+    try{ prog.textContent='并发下载失败：'+((e&&e.message)||e)+'，改用普通下载…'; }catch(_){}
+    setTimeout(()=>{ window.location.href=href; }, 600);
+  }
+}
+document.addEventListener('click', (ev)=>{
+  const a=ev.target && ev.target.closest ? ev.target.closest('a.dl-card[href^="/dl/"]') : null;
+  if(!a) return;
+  ev.preventDefault(); ev.stopPropagation();
+  startDlParallel(a);
+});
 (function(){
   if(!EDITIONS[EDITION]) EDITION='server';
   applyEdition();
