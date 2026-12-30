@@ -1307,8 +1307,15 @@ async function clientHeartbeat(env, request) {
   }
 
   // 云端自动拉黑：客户端扫描（已通过服务端校验）检出高置信外挂/注入特征 → 自动永久封禁 + 机器码封禁（云拉黑，无需人工）
-  const CLOUD_HIGH_RULES = new Set(); // 云端拉黑高危规则名单：由私有检测核心按需配置（开源框架默认空）
-  const cloudHits = d.rules.filter((r) => CLOUD_HIGH_RULES.has(r));
+  // 客户端上报规则判定：进入上报名单即按外挂作弊处理 → 直接云端拉黑（永久封禁 + 机器码封禁），不看分数档位
+  // 仅排除「纯辅助信息 / 低权环境噪声」（这些规则不构成外挂判据，不参与拉黑）
+  const CLIENT_NOT_CHEAT_RULES = new Set([
+    "fp.click", "fp.look", "fp.combo", "env.clientinfo",
+    "sensor.flat", "cpu.bound", "clock.skew",
+  ]);
+  // 只看「客户端自己上报的」规则（b.rules 原始名单），不含 BDS 二次背书合并进来的服务端规则
+  const reportedRules = (Array.isArray(b.rules) ? b.rules : []).map((r) => String(r || "").trim()).filter((r) => CLIENT_RULE_WEIGHTS.has(r));
+  const cloudHits = reportedRules.filter((r) => !CLIENT_NOT_CHEAT_RULES.has(r));
   let cloudBanId = "";
   if (cloudHits.length > 0) {
     try {
@@ -1318,7 +1325,7 @@ async function clientHeartbeat(env, request) {
       if (!activeHwid && !activeName) {
         const cRes = await createBan(env, {
           name: d.name, durationMinutes: 0, by: "客户端扫描云端拉黑",
-          reason: "客户端扫描云端拉黑：检测到外挂/注入环境（高危特征 " + cloudHits.length + " 项）",
+          reason: "客户端扫描云端拉黑：上报外挂特征（" + cloudHits.length + " 项: " + cloudHits.slice(0, 4).join(", ") + "）",
           banMachine: true, machineCode: d.machineCode,
         }, "客户端扫描云端拉黑");
         try { const cj = await cRes.json(); cloudBanId = String((cj && cj.id) || ""); } catch (eId) { }
