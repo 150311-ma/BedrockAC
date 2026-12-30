@@ -11,8 +11,11 @@
 //     `del:<id>`   = 删除墓碑（供 migrate_kv.mjs 不从旧 `ban:<id>` 复活已删记录）
 const PANEL_HTML = __PANEL_HTML__;
 const HELP_HTML = __HELP_HTML__;
+const HELP_V2_HTML = __HELP_V2_HTML__;
 const PANEL_APP_JS = __PANEL_APP_JS__;
+const PANEL_APP_VER = __PANEL_APP_JS_VER__;
 const PANEL_V2_HTML = __PANEL_V2_HTML__;
+function panelHtml(html) { return PANEL_APP_VER ? html.replace('src="/panel-app.js"', 'src="/panel-app.js?v=' + PANEL_APP_VER + '"') : html; }
 const MAX_HISTORY = 600;
 
 // ── 梯度处罚规则目录：面板「梯度处罚」页的唯一数据源（全部中文名/说明 + 默认分值 + 默认处罚）──
@@ -109,18 +112,23 @@ export default {
     const method = request.method;
 
     if (path === "/" || path === "/index.html") {
-      return new Response(PANEL_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+      return new Response(panelHtml(PANEL_HTML), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
     }
     // 新版界面（/v2，Simpfun Console 风格）：旧版界面保留在 /，两套界面共用 /panel-app.js
     if (path === "/v2" || path === "/v2/" || path === "/v2/index.html") {
-      return new Response(PANEL_V2_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+      return new Response(panelHtml(PANEL_V2_HTML), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
     }
     if (path === "/panel-app.js" && (method === "GET" || method === "HEAD")) {
-      return new Response(PANEL_APP_JS, { headers: { "content-type": "application/javascript; charset=utf-8", "cache-control": "no-cache" } });
+      // URL 带内容版本号（?v=hash），内容不变时可长期强缓存：刷新不再重新校验 185KB 脚本
+      return new Response(PANEL_APP_JS, { headers: { "content-type": "application/javascript; charset=utf-8", "cache-control": PANEL_APP_VER ? "public, max-age=31536000, immutable" : "no-cache" } });
     }
     // 在线帮助中心（帮助库 help/index.html 由部署脚本内联；页面内「返回面板」指向 /）
     if (path === "/help" || path === "/help/" || path === "/help/index.html") {
       return new Response(HELP_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300" } });
+    }
+    // 新版帮助页（/help/v2，Simpfun Console 风格）：旧版 /help 保留，两版互有切换入口
+    if (path === "/help/v2" || path === "/help/v2/" || path === "/help/v2/index.html") {
+      return new Response(HELP_V2_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
     }
     if (path === "/api/status") {
       const list = await loadBans(env);

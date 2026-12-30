@@ -418,6 +418,7 @@ function show(id, push){
   else if(id==='trouble'){ title='故障排查速查'; html='<h1>故障排查速查</h1><p class="muted">按「现象 → 处理」查。更多细节见左侧文章。</p>'+TROUBLE; }
   else if(byId[id]){ title=byId[id].title; html='<h1>'+byId[id].title+'</h1>'+byId[id].html; }
   elArt.innerHTML=html; document.title=title+' · BedrockAC 帮助中心';
+  { const _tt=document.getElementById('topTitle'); if(_tt) _tt.textContent=title; }
   $$('.nav-item').forEach(a=>a.classList.toggle('active', a.dataset.id===id || (id==='home' && a.dataset.id==='help_home')));
   if(push && location.hash!=='#article/'+id) history.replaceState(null,'','#article/'+id);
   window.scrollTo({top:0,behavior:'instant'});
@@ -718,6 +719,8 @@ header{{background:var(--primary);color:#fff;padding:10px 16px;position:sticky;t
 .searchres .sr-snip{{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}}
 .searchres .sr-title{{font-weight:600}}
 .hint{{font-size:12px;opacity:.85;white-space:nowrap}}
+.newhelp-link{{color:#fff;font-size:12.5px;font-weight:600;text-decoration:none;border:1px solid rgba(255,255,255,.55);border-radius:4px;padding:3px 9px;white-space:nowrap}}
+.newhelp-link:hover{{background:rgba(255,255,255,.15);text-decoration:none}}
 .edition-switch{{display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.16);padding:4px 8px;border-radius:5px;white-space:nowrap}}
 .edition-switch .es-label{{font-size:12px;opacity:.92}}
 .edition-switch select{{border:1px solid rgba(255,255,255,.5);background:#fff;color:#24292e;border-radius:4px;padding:3px 6px;font:inherit;font-size:12.5px;cursor:pointer;outline:none}}
@@ -801,6 +804,7 @@ footer{{max-width:1180px;margin:10px auto 30px;padding:0 14px;color:var(--muted)
       <option value="public">主流公开版</option>
     </select>
   </div>
+  <a class="newhelp-link" href="/help/v2" title="切换到新版帮助界面（Simpfun Console 风格）">✦ 新版界面</a>
   <div class="hint">插件帮助文档 · {rule_count} 类检测能力</div>
 </div></header>
 <div class="layout">
@@ -838,6 +842,7 @@ const DATA = {data_js};
 </script>
 """
     tmpl = tmpl.replace("<body>", "<body>\n" + ann_html, 1)
+    html_page._data_js = data_js
     return tmpl
 
 
@@ -856,6 +861,306 @@ def public_leak_check(page):
     hits = [w for w in _FORBIDDEN if w in page]
     hits += sorted(set(m.group(0) for m in _LEAK_RE.finditer(page)))
     return hits
+
+# ── 新版帮助页（Simpfun Console 风格；与旧版 /help 并存，输出 help/v2.html，Worker 路由 /help/v2）──
+V2_TMPL = r"""<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BedrockAC 帮助中心 __VERSION__</title>
+<script>
+/* 首帧前定主题（与面板共用 bb_ui_theme，避免刷新闪烁与二次整页重绘） */
+(function () {
+  try {
+    var m = localStorage.getItem('bb_ui_theme') || 'system';
+    if (m === 'system') m = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', m === 'dark' ? 'dark' : 'light');
+  } catch (e) { }
+})();
+</script>
+<style>
+/* ══ BedrockAC 帮助中心 · 新版界面（Simpfun Console 风格，与 /help 旧版并存）══ */
+:root{
+  --sf-primary:#00c16a; --sf-primary-50:#effdf5; --sf-primary-400:#00dc82; --sf-primary-600:#00a155;
+  --sf-primary-soft:rgba(0,193,106,.10);
+  --sf-info:#2b7fff; --sf-warning:#f0b100; --sf-error:#fb2c36;
+  --sf-text:#171717; --sf-text-toned:#404040; --sf-text-muted:#737373; --sf-text-dimmed:#90a1b9;
+  --sf-bg:#ffffff; --sf-bg-muted:#fafafa; --sf-bg-elevated:#f5f5f5;
+  --sf-border:#e5e5e5; --sf-border-accented:#d4d4d4;
+  --sf-radius-md:6px; --sf-radius-lg:8px; --sf-radius-xl:12px;
+  --sf-header-h:64px; --sf-container:1280px; --sf-sidebar-w:252px;
+  --sf-font-sans:"Public Sans","PingFang SC","Microsoft YaHei",sans-serif;
+  --sf-font-mono:"JetBrains Mono","Consolas",monospace;
+  --sf-ring:0 0 0 3px rgba(0,193,106,.25);
+  color-scheme:light;
+}
+html[data-theme="dark"]{
+  --sf-bg:#0a0a0a; --sf-bg-muted:#171717; --sf-bg-elevated:#262626;
+  --sf-text:#fafafa; --sf-text-toned:#d4d4d4; --sf-text-muted:#a3a3a3; --sf-text-dimmed:#737373;
+  --sf-border:#262626; --sf-border-accented:#404040;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--sf-bg);color:var(--sf-text);font:14px/1.65 var(--sf-font-sans);-webkit-font-smoothing:antialiased}
+a{color:var(--sf-primary-600);text-decoration:none}
+a:hover{text-decoration:underline}
+html[data-theme="dark"] .site-foot a{color:var(--sf-primary-400)}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:var(--sf-border-accented);border-radius:9999px}
+
+/* 壳层 */
+.app{display:flex;min-height:100vh}
+.sidebar{position:fixed;left:0;top:0;bottom:0;width:var(--sf-sidebar-w);display:flex;flex-direction:column;background:var(--sf-bg);border-right:1px solid var(--sf-border);z-index:40}
+.sb-head{height:var(--sf-header-h);display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--sf-border);flex:0 0 auto}
+.sb-logo{width:30px;height:30px;border-radius:8px;background:var(--sf-primary);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:15px;box-shadow:0 6px 14px rgba(0,193,106,.30)}
+.sb-title{display:flex;flex-direction:column;line-height:1.2}
+.sb-name{font-weight:700;font-size:14.5px}
+.sb-sub{font-size:9.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--sf-text-muted)}
+.sb-nav{flex:1;overflow:auto;padding:8px 8px 12px}
+.sb-foot{border-top:1px solid var(--sf-border);padding:8px;display:flex;flex-direction:column;gap:2px;flex:0 0 auto}
+.sb-foot a{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:var(--sf-radius-md);font-size:12.5px;color:var(--sf-text-muted)}
+.sb-foot a:hover{background:var(--sf-bg-elevated);color:var(--sf-text);text-decoration:none}
+.sb-foot a.active{color:var(--sf-text)}
+.main{flex:1;min-width:0;margin-left:var(--sf-sidebar-w);display:flex;flex-direction:column;min-height:100vh}
+.topbar{position:sticky;top:0;z-index:30;height:var(--sf-header-h);flex:0 0 auto;display:flex;align-items:center;gap:12px;padding:0 24px;border-bottom:1px solid var(--sf-border);background:var(--sf-bg)}
+.crumb{font-size:13px;color:var(--sf-text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crumb b{color:var(--sf-text);font-weight:600}
+.top-actions{margin-left:auto;display:flex;align-items:center;gap:8px;flex:0 0 auto}
+.icon-btn{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:8px;border:1px solid var(--sf-border-accented);background:var(--sf-bg);color:var(--sf-text);cursor:pointer}
+.icon-btn:hover{background:var(--sf-bg-elevated)}
+.icon-btn svg{width:16px;height:16px}
+.icon-btn .i-moon{display:none}
+html[data-theme="dark"] .icon-btn .i-sun{display:none}
+html[data-theme="dark"] .icon-btn .i-moon{display:block}
+.edition-sel{padding:7px 10px;font:12.5px var(--sf-font-sans);color:var(--sf-text);background:var(--sf-bg);border:1px solid var(--sf-border-accented);border-radius:var(--sf-radius-md);cursor:pointer;outline:none;max-width:150px}
+.edition-sel:focus{border-color:var(--sf-primary);box-shadow:var(--sf-ring)}
+#navToggle{display:none}
+.content{width:100%;max-width:var(--sf-container);margin:0 auto;padding:22px 24px 10px;flex:1}
+.site-foot{max-width:var(--sf-container);width:100%;margin:0 auto;padding:6px 24px 26px;color:var(--sf-text-muted);font-size:12px;text-align:left}
+#sbOverlay{position:fixed;inset:0;background:rgba(10,10,10,.45);z-index:39;display:none}
+@media (max-width:1024px){
+  .sidebar{transform:translateX(-100%);box-shadow:0 0 40px rgba(0,0,0,.16);transition:transform .2s ease}
+  body.sb-open .sidebar{transform:none}
+  body.sb-open #sbOverlay{display:block}
+  .main{margin-left:0}
+  #navToggle{display:inline-flex}
+  .topbar{padding:0 14px;gap:8px}
+  .content{padding:14px}
+  .site-foot{padding:6px 14px 22px}
+  .crumb{display:none}
+}
+
+/* 搜索框 */
+.searchbox{flex:1;max-width:520px;position:relative;min-width:0}
+.searchbox input{width:100%;padding:8px 12px;font:13.5px var(--sf-font-sans);color:var(--sf-text);background:var(--sf-bg-muted);border:1px solid var(--sf-border-accented);border-radius:var(--sf-radius-md);outline:none;transition:border-color .15s,box-shadow .15s}
+.searchbox input:focus{border-color:var(--sf-primary);box-shadow:var(--sf-ring);background:var(--sf-bg)}
+.searchbox input::placeholder{color:var(--sf-text-dimmed)}
+.searchres{position:absolute;left:0;right:0;top:42px;background:var(--sf-bg);color:var(--sf-text);border:1px solid var(--sf-border);border-radius:var(--sf-radius-lg);box-shadow:0 14px 34px rgba(0,0,0,.16);max-height:60vh;overflow:auto;display:none;z-index:50}
+.sr-item{padding:8px 12px;cursor:pointer;border-bottom:1px solid var(--sf-border);display:flex;gap:8px;align-items:baseline}
+.sr-item:last-child{border-bottom:0}
+.sr-item:hover{background:var(--sf-bg-muted)}
+.sr-kind{font-size:11px;color:var(--sf-text-muted);min-width:34px;flex:0 0 auto}
+.sr-title{font-weight:600;font-size:13px}
+.sr-snip{color:var(--sf-text-muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+
+/* 侧栏导航（由 DATA.navHtml 渲染） */
+.nav-group{font-size:10px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--sf-text-muted);padding:14px 10px 6px}
+.nav-item{display:block;padding:7px 10px;border-radius:var(--sf-radius-md);color:var(--sf-text-toned);font-size:13.5px;font-weight:500;margin-bottom:2px}
+.nav-item:hover{background:var(--sf-bg-elevated);color:var(--sf-text);text-decoration:none}
+.nav-item.active{background:var(--sf-primary-soft);color:var(--sf-primary-600);font-weight:600}
+html[data-theme="dark"] .nav-item.active{color:var(--sf-primary-400);background:rgba(0,193,106,.14)}
+
+/* 文章卡片 */
+.doc-card{background:var(--sf-bg);border:1px solid var(--sf-border);border-radius:var(--sf-radius-lg);padding:26px 30px;min-height:60vh}
+.doc-card h1{font-size:25px;line-height:1.25;font-weight:800;letter-spacing:-.015em;margin:0 0 14px}
+.doc-card h2{font-size:17.5px;font-weight:700;margin:26px 0 8px;padding-bottom:6px;border-bottom:1px solid var(--sf-border)}
+.doc-card h3{font-size:15px;font-weight:600;margin:18px 0 6px}
+.doc-card h4{font-size:13.5px;font-weight:600;margin:14px 0 4px}
+.doc-card p{margin:8px 0}
+.doc-card hr{border:0;border-top:1px solid var(--sf-border);margin:18px 0}
+.doc-card code{font-family:var(--sf-font-mono);font-size:12.5px;background:var(--sf-bg-elevated);border-radius:4px;padding:1px 5px}
+.doc-card pre{background:var(--sf-bg-elevated);border:1px solid var(--sf-border);border-radius:var(--sf-radius-md);padding:10px 12px;overflow:auto}
+.doc-card pre code{background:none;padding:0}
+.doc-card blockquote{margin:10px 0;padding:9px 14px;border-left:3px solid var(--sf-primary);background:var(--sf-primary-soft);border-radius:0 var(--sf-radius-md) var(--sf-radius-md) 0;color:var(--sf-text-toned)}
+.doc-card ul,.doc-card ol{padding-left:22px}
+.doc-card li{margin:3px 0}
+.muted{color:var(--sf-text-muted)}
+.hl{background:rgba(240,177,0,.35);border-radius:2px}
+
+/* 表格 */
+.tbl-wrap{overflow:auto}
+.doc-card .tbl,.doc-card table{width:100%;border-collapse:collapse;margin:10px 0;font-size:13px}
+.doc-card .tbl th,.doc-card .tbl td,.doc-card table th,.doc-card table td{border:1px solid var(--sf-border);padding:7px 10px;text-align:left;vertical-align:top}
+.doc-card .tbl thead th,.doc-card table thead th{background:var(--sf-bg-muted);font-weight:600;font-size:12px}
+.tbl .num{text-align:right;white-space:nowrap}
+
+/* 首页 */
+.lead{background:var(--sf-primary-soft);border:1px solid rgba(0,193,106,.28);border-radius:var(--sf-radius-lg);padding:12px 16px;margin:0 0 14px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:14px 0}
+.card{display:block;border:1px solid var(--sf-border);border-radius:var(--sf-radius-lg);padding:14px 16px;color:var(--sf-text);cursor:pointer;background:var(--sf-bg)}
+.card:hover{border-color:rgba(0,193,106,.55);text-decoration:none}
+.card b{display:flex;align-items:center;gap:8px;margin-bottom:4px;font-size:14px;font-weight:600}
+.card .ico{width:18px;height:18px;flex:0 0 18px;color:var(--sf-primary-600);display:block}
+.card span{color:var(--sf-text-muted);font-size:12.5px}
+
+/* 版本横幅 */
+.edition-banner{background:var(--sf-bg-muted);border:1px solid var(--sf-border);border-radius:var(--sf-radius-lg);padding:10px 14px;font-size:12.5px;line-height:1.75;margin:0 0 16px;color:var(--sf-text-toned)}
+.edition-banner b{color:var(--sf-text)}
+.edition-banner .eb-tag{display:inline-block;background:var(--sf-primary-soft);color:var(--sf-primary-600);font-weight:700;font-size:11px;padding:1px 8px;border-radius:9999px;margin-right:6px;border:1px solid rgba(0,193,106,.3)}
+html[data-theme="dark"] .edition-banner .eb-tag{color:var(--sf-primary-400)}
+
+/* 检测能力页 */
+.rules-head{margin:6px 0 12px}
+.rule-search{width:100%;padding:9px 12px;font:13.5px var(--sf-font-sans);color:var(--sf-text);background:var(--sf-bg);border:1px solid var(--sf-border-accented);border-radius:var(--sf-radius-md);outline:none}
+.rule-search:focus{border-color:var(--sf-primary);box-shadow:var(--sf-ring)}
+.grp{margin-top:18px}
+.cnt{font-weight:400;color:var(--sf-text-muted);font-size:12px;margin-left:6px}
+
+/* 客户端下载 */
+.dl-center{margin:10px 0 4px}
+.dl-section{margin:14px 0 20px}
+.dl-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:0 0 8px}
+.dl-head h3{margin:0;font-size:15.5px}
+.dl-sub{color:var(--sf-text-muted);font-size:12.5px}
+.dl-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.dl-card{display:flex;flex-direction:column;gap:5px;border:1px solid var(--sf-border);border-radius:var(--sf-radius-lg);padding:14px;color:var(--sf-text);background:var(--sf-bg)}
+.dl-card:hover{border-color:rgba(0,193,106,.55);text-decoration:none}
+.dl-name{display:flex;align-items:center;gap:6px;font-size:14.5px}
+.dl-name em{font-style:normal;font-size:11px;color:var(--sf-text-muted);border:1px solid var(--sf-border);border-radius:4px;padding:0 5px}
+.dl-note{color:var(--sf-text-muted);font-size:12.5px}
+.dl-meta{color:var(--sf-text-muted);font-size:11.5px;font-family:var(--sf-font-mono);word-break:break-all}
+.dl-btn{align-self:flex-start;margin-top:4px;background:var(--sf-primary);color:#fff!important;border-radius:var(--sf-radius-md);padding:4px 14px;font-size:12.5px}
+.dl-card:hover .dl-btn{background:rgba(0,193,106,.8)}
+.dl-tip{margin-top:8px;font-size:12px}
+.dl-gate{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--sf-bg-muted);border:1px solid var(--sf-border);border-radius:var(--sf-radius-lg);padding:10px 12px}
+.dl-gate input{flex:1;min-width:220px;padding:8px 10px;font:13.5px var(--sf-font-sans);color:var(--sf-text);background:var(--sf-bg);border:1px solid var(--sf-border-accented);border-radius:var(--sf-radius-md);outline:none}
+.dl-gate input:focus{border-color:var(--sf-primary);box-shadow:var(--sf-ring)}
+.dl-gate button{padding:8px 14px;border:0;border-radius:var(--sf-radius-md);background:var(--sf-primary);color:#fff;font:500 13px var(--sf-font-sans);cursor:pointer}
+.dl-gate button:hover{background:rgba(0,193,106,.8)}
+.dl-msg{font-size:12.5px;color:var(--sf-text-muted)}
+.dl-msg.ok{color:var(--sf-primary-600)}
+.dl-msg.err{color:var(--sf-error)}
+
+/* 公告条 */
+.ann-bar{align-items:flex-start;gap:10px;margin:0 0 14px;padding:11px 14px;border-radius:var(--sf-radius-lg);font-size:13px;line-height:1.55;border:1px solid rgba(43,127,255,.28);background:rgba(43,127,255,.08);color:var(--sf-text)}
+.ann-bar.ann-important{border-color:rgba(240,177,0,.38);background:rgba(240,177,0,.12)}
+.ann-bar.ann-urgent{border-color:rgba(251,44,54,.38);background:rgba(251,44,54,.10)}
+.ann-body{flex:1;min-width:0}
+.ann-text{white-space:pre-wrap;margin-top:3px}
+.ann-x{border:0;background:transparent;font-size:19px;line-height:1;cursor:pointer;color:inherit;flex:0 0 auto}
+
+@media (max-width:640px){
+  .doc-card{padding:16px}
+  .doc-card h1{font-size:21px}
+  .edition-sel{max-width:108px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar" id="helpSidebar" aria-label="帮助文档导航">
+    <div class="sb-head">
+      <div class="sb-logo">B</div>
+      <div class="sb-title"><span class="sb-name">BedrockAC 帮助</span><span class="sb-sub">帮助中心 · __VERSION__</span></div>
+    </div>
+    <nav class="sb-nav" id="nav"></nav>
+    <div class="sb-foot">
+      <a href="/help" title="切换到旧版帮助界面">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>旧版帮助
+      </a>
+      <a href="/v2" title="打开管理面板（新版界面）">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></svg>管理面板
+      </a>
+    </div>
+  </aside>
+  <div id="sbOverlay"></div>
+  <div class="main">
+    <header class="topbar">
+      <button class="icon-btn" id="navToggle" type="button" title="打开文档目录" aria-label="打开文档目录"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="18" y2="18"/></svg></button>
+      <div class="crumb">帮助中心 / <b id="topTitle">帮助首页</b></div>
+      <div class="searchbox">
+        <input id="q" placeholder="搜索帮助：封禁、梯度处罚、fzbop、申诉、版本、踢人…（按 / 聚焦）" autocomplete="off">
+        <div class="searchres" id="sr"></div>
+      </div>
+      <div class="top-actions">
+        <select id="editionSel" class="edition-sel" title="切换文档版本：本服务器专版 / 主流公开版">
+          <option value="server">本服务器专版</option>
+          <option value="public">主流公开版</option>
+        </select>
+        <button class="icon-btn" id="themeBtn" type="button" title="切换主题" aria-label="切换主题">
+          <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+          <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/></svg>
+        </button>
+      </div>
+    </header>
+    <main class="content">
+      <div id="annBanner" class="ann-bar" style="display:none"></div>
+      <article class="doc-card" id="content"></article>
+    </main>
+    <footer class="site-foot">BedrockAC 帮助中心 __VERSION__ · © 2026 BedrockAC · <a href="#article/license">许可协议</a> · <a href="#article/terms">服务条款</a> · <a href="#article/authors">作者署名</a><br>内容随版本更新 · 检测判据与阈值以管理端为准，不对外公开</footer>
+  </div>
+</div>
+<script>
+const DATA = __DATA_JS__;
+/*__MAIN_JS__*/
+</script>
+<script>
+/* 新版壳层：主题切换（light / dark / system，与面板共用 bb_ui_theme）+ 移动端抽屉 + 公告条 */
+(function () {
+  var docEl = document.documentElement, mode = 'system';
+  try { mode = localStorage.getItem('bb_ui_theme') || 'system'; } catch (e) { }
+  function resolve(m) {
+    if (m === 'system') { try { return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; } catch (e) { return 'light'; } }
+    return m === 'dark' ? 'dark' : 'light';
+  }
+  var btn = document.getElementById('themeBtn'), names = { light: '浅色', dark: '深色', system: '跟随系统' };
+  function apply() { docEl.setAttribute('data-theme', resolve(mode)); if (btn) btn.title = '主题：' + names[mode] + '（点击切换）'; }
+  apply();
+  if (btn) btn.onclick = function () {
+    mode = mode === 'system' ? 'light' : (mode === 'light' ? 'dark' : 'system');
+    try { localStorage.setItem('bb_ui_theme', mode); } catch (e) { }
+    apply();
+  };
+  var tgl = document.getElementById('navToggle'), ov = document.getElementById('sbOverlay');
+  function closeSb() { document.body.classList.remove('sb-open'); }
+  if (tgl) tgl.onclick = function () { document.body.classList.toggle('sb-open'); };
+  if (ov) ov.onclick = closeSb;
+  var navEl = document.getElementById('nav');
+  if (navEl) navEl.addEventListener('click', function (ev) { if (ev.target.closest('.nav-item')) closeSb(); });
+})();
+(function () {
+  function esc(s) { var d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+  var LEVEL_CN = { urgent: '【紧急】', important: '【重要】' };
+  async function loadAnn() {
+    try {
+      var r = await fetch('/api/public/announce', { cache: 'no-store' }); var j = await r.json(); var a = j && j.announce;
+      var el = document.getElementById('annBanner'); if (!el) return;
+      if (typeof EDITION !== 'undefined' && EDITION === 'public') { el.style.display = 'none'; return; }
+      if (!a || localStorage.getItem('ba_ann_dismiss') === a.id) { el.style.display = 'none'; return; }
+      var lv = (a.level === 'important' || a.level === 'urgent') ? a.level : 'info';
+      el.className = 'ann-bar ann-' + lv; el.style.display = 'flex';
+      el.innerHTML = '<div class="ann-body"><b>' + (LEVEL_CN[lv] || '') + '公告 · ' + esc(a.title) + '</b><div class="ann-text">' + esc(a.content) + '</div></div><button class="ann-x" id="annClose" type="button" title="关闭">×</button>';
+      document.getElementById('annClose').onclick = function () { localStorage.setItem('ba_ann_dismiss', a.id); el.style.display = 'none'; };
+    } catch (e) { }
+  }
+  loadAnn(); setInterval(loadAnn, 30000);
+})();
+</script>
+</body>
+</html>
+"""
+
+
+def html_page_v2(data_js, rule_count):
+    page = (V2_TMPL
+            .replace("__VERSION__", VERSION)
+            .replace("__RULE_COUNT__", str(rule_count))
+            .replace("__DATA_JS__", data_js)
+            .replace("/*__MAIN_JS__*/", MAIN_JS))
+    return page
+
 
 def main():
     rules = mask_rules(parse_rules())
@@ -877,19 +1182,23 @@ def main():
         pub_articles.append({"id": aid, "title": scrub_rule_ids(title), "group": group, "desc": scrub_rule_ids(desc), "html": h})
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     page = html_page(rules, articles, pub_articles)
-    check_page = page
-    for art in articles:
-        if art["id"] in ("license", "terms", "authors"):
-            escaped = json.dumps(art["html"], ensure_ascii=False)[1:-1]
-            check_page = check_page.replace(escaped, "")
-    leak = public_leak_check(check_page)
-    if leak:
-        sys.exit("帮助页脱敏失败（仍含实现细节/关键数据）：" + ", ".join(leak[:12]))
+    page_v2 = html_page_v2(html_page._data_js, len(rules))
+    for label, pg in (("index.html", page), ("v2.html", page_v2)):
+        check_page = pg
+        for art in articles:
+            if art["id"] in ("license", "terms", "authors"):
+                escaped = json.dumps(art["html"], ensure_ascii=False)[1:-1]
+                check_page = check_page.replace(escaped, "")
+        leak = public_leak_check(check_page)
+        if leak:
+            sys.exit("帮助页脱敏失败（" + label + " 仍含实现细节/关键数据）：" + ", ".join(leak[:12]))
     (OUT_DIR / "index.html").write_text(page, encoding="utf-8")
+    (OUT_DIR / "v2.html").write_text(page_v2, encoding="utf-8")
     (OUT_DIR / "rules.json").write_text(json.dumps(rules, ensure_ascii=False, indent=1), encoding="utf-8")
     (OUT_DIR / "README.md").write_text(f'''# BedrockAC 帮助库（{VERSION}）
 
-- `index.html`：**插件帮助网页**；带搜索（`/` 聚焦）、分类侧栏、{len(rules)} 类检测能力表（可筛；仅模糊概述，不公开规则 ID/判据/阈值/权重）、故障排查速查。
+- `index.html`：**插件帮助网页（旧版界面，`/help`）**；带搜索（`/` 聚焦）、分类侧栏、{len(rules)} 类检测能力表（可筛；仅模糊概述，不公开规则 ID/判据/阈值/权重）、故障排查速查。
+- `v2.html`：**新版帮助网页（Simpfun Console 风格，`/help/v2`）**，与旧版并存、共用同一份数据源与搜索/版本切换逻辑。
 - `rules.json`：{len(rules)} 类公开检测能力目录（仅类别/模糊概述；已脱敏，不含规则 ID/权重；完整规则目录只在 Worker `RULE_CATALOG` 与管理面板）。
 
 本目录是**生成物**，不要手改；改文档或规则后重跑：

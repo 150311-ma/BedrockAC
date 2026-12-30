@@ -21,6 +21,8 @@ header{background:var(--primary);color:#fff;padding:10px 16px;position:sticky;to
 .searchres .sr-snip{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
 .searchres .sr-title{font-weight:600}
 .hint{font-size:12px;opacity:.85;white-space:nowrap}
+.newhelp-link{color:#fff;font-size:12.5px;font-weight:600;text-decoration:none;border:1px solid rgba(255,255,255,.55);border-radius:4px;padding:3px 9px;white-space:nowrap}
+.newhelp-link:hover{background:rgba(255,255,255,.15);text-decoration:none}
 .edition-switch{display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.16);padding:4px 8px;border-radius:5px;white-space:nowrap}
 .edition-switch .es-label{font-size:12px;opacity:.92}
 .edition-switch select{border:1px solid rgba(255,255,255,.5);background:#fff;color:#24292e;border-radius:4px;padding:3px 6px;font:inherit;font-size:12.5px;cursor:pointer;outline:none}
@@ -124,6 +126,7 @@ footer{max-width:1180px;margin:10px auto 30px;padding:0 14px;color:var(--muted);
       <option value="public">主流公开版</option>
     </select>
   </div>
+  <a class="newhelp-link" href="/help/v2" title="切换到新版帮助界面（Simpfun Console 风格）">✦ 新版界面</a>
   <div class="hint">插件帮助文档 · 9 类检测能力</div>
 </div></header>
 <div class="layout">
@@ -171,6 +174,7 @@ function show(id, push){
   else if(id==='trouble'){ title='故障排查速查'; html='<h1>故障排查速查</h1><p class="muted">按「现象 → 处理」查。更多细节见左侧文章。</p>'+TROUBLE; }
   else if(byId[id]){ title=byId[id].title; html='<h1>'+byId[id].title+'</h1>'+byId[id].html; }
   elArt.innerHTML=html; document.title=title+' · BedrockAC 帮助中心';
+  { const _tt=document.getElementById('topTitle'); if(_tt) _tt.textContent=title; }
   $$('.nav-item').forEach(a=>a.classList.toggle('active', a.dataset.id===id || (id==='home' && a.dataset.id==='help_home')));
   if(push && location.hash!=='#article/'+id) history.replaceState(null,'','#article/'+id);
   window.scrollTo({top:0,behavior:'instant'});

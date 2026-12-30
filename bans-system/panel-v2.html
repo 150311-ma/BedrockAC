@@ -5,6 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="author" content="BedrockBans">
 <title>BedrockBans · 控制台</title>
+<script>
+/* 首帧前定主题（避免刷新闪烁与二次整页重绘） */
+(function () {
+  try {
+    var m = localStorage.getItem('bb_ui_theme') || 'system';
+    if (m === 'system') m = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', m === 'dark' ? 'dark' : 'light');
+  } catch (e) { }
+})();
+</script>
 <style>
 /* ══ BedrockBans 面板 · 新界面（Simpfun Console 风格）════════════════════════
    设计令牌：简幻欢 Simpfun Console UI 设计标准 v1.0（primary #00c16a / neutral slate）

@@ -79,6 +79,10 @@ async function main() {
   const help = fs.readFileSync(helpFile, "utf8");
   const panelAppJs = fs.readFileSync(path.join(__dirname, "panel-app.js"), "utf8");
   const panelV2 = fs.readFileSync(path.join(__dirname, "panel-v2.html"), "utf8");
+  const panelAppVer = crypto.createHash("sha1").update(panelAppJs).digest("hex").slice(0, 10);
+  const helpV2File = path.join(__dirname, "..", "help", "v2.html");
+  if (!fs.existsSync(helpV2File)) throw new Error("缺新版帮助 help/v2.html（先跑 python tools/build_help.py）");
+  const helpV2 = fs.readFileSync(helpV2File, "utf8");
   // ★ 用替换函数：String.replace 的字符串替换会把内容里的 $$ / $& / $' 当特殊模式（$$ 会被压成 $，
   //   内联脚本里的 `$$` 辅助函数就会被改坏→ SyntaxError），必须走函数形式原样写入
   const ed = fs.readFileSync(path.join(__dirname, "worker", "_ed25519.js"), "utf8");
@@ -86,7 +90,9 @@ async function main() {
     .replace("__PANEL_HTML__", () => JSON.stringify(panel))
     .replace("__HELP_HTML__", () => JSON.stringify(help))
     .replace("__PANEL_APP_JS__", () => JSON.stringify(panelAppJs))
-    .replace("__PANEL_V2_HTML__", () => JSON.stringify(panelV2));
+    .replace("__PANEL_APP_JS_VER__", () => JSON.stringify(panelAppVer))
+    .replace("__PANEL_V2_HTML__", () => JSON.stringify(panelV2))
+    .replace("__HELP_V2_HTML__", () => JSON.stringify(helpV2));
   const fd = new FormData();
   fd.append("metadata", new Blob([JSON.stringify({
     main_module: "index.js",
