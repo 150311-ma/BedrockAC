@@ -10,7 +10,7 @@ internal static class Program
     private static int Main(string[] args)
     {
         string configOverride = null, selfTestOut = null, uiTestOut = null;
-        bool devTools = false, uiE2E = false;
+        bool devTools = false, uiE2E = false, autoUpdate = true;
         for (int i = 0; i < args.Length; i++)
         {
             switch (args[i])
@@ -20,6 +20,12 @@ internal static class Program
                 case "--config": if (i + 1 < args.Length) configOverride = args[++i]; break;
                 case "--selftest": if (i + 1 < args.Length) selfTestOut = args[++i]; break;
                 case "--uitest": if (i + 1 < args.Length) uiTestOut = args[++i]; break;
+                case "--no-auto-update": autoUpdate = false; break;
+                case "--apply-update":
+                    // 独立更新进程模式：--apply-update <zip> <targetDir> <parentPid>
+                    if (i + 3 < args.Length && int.TryParse(args[i + 3], out int ppid))
+                        return Updater.ApplyUpdate(args[i + 1], args[i + 2], ppid);
+                    return 2;
             }
         }
 
@@ -52,7 +58,7 @@ internal static class Program
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        Application.Run(new MainForm(config, devTools, uiTestOut, uiE2E));
+        Application.Run(new MainForm(config, devTools, uiTestOut, uiE2E, autoUpdate));
         return 0;
     }
 }

@@ -642,7 +642,8 @@ public final class MainActivity extends Activity {
         if (prefs.getBoolean("upd_pending", false) && Build.VERSION.SDK_INT >= 26 && getPackageManager().canRequestPackageInstalls()) {
             Updater.startDownload(this);
         }
-        if (personal && !updateCheckedThisSession) {
+        // 自动更新：所有版本（公开 / 服务器 / 个人）每次启动自动检查一次；发现新版直接下载并调起系统安装
+        if (!updateCheckedThisSession) {
             updateCheckedThisSession = true;
             ui.postDelayed(() -> { if (!isFinishing()) Updater.checkAndPrompt(this, true); }, 1800);
         }

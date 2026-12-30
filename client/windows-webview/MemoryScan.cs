@@ -515,6 +515,7 @@ internal static class MemoryScan
                     if (name.Length == 0) continue;
                     string lowName = name.ToLowerInvariant();
                     if (lowName.Contains("minecraft") || lowName.Contains("bedrock") || lowName == "javaw" || lowName == "java") continue;
+                    if (IsBenignOverlayName(name)) continue; // HP Omen / 显卡 / 录屏 / 外设 / Discord 等合法软件不当作外挂进程
                     bool toolName = ModuleNameTokens.Any(t => lowName.Contains(t)) || ToolNames.Any(t => lowName.Contains(t));
                     if (toolName || IsSuspiciousModifierPath(path))
                     {
@@ -532,6 +533,21 @@ internal static class MemoryScan
             }
         }
         finally { Marshal.FreeHGlobal(buf); }
+    }
+
+    /// <summary>合法 OEM 游戏控制中心 / 显卡 / 录屏 / 外设 / 语音叠层软件（可能对游戏进程持有 VM 句柄，绝不算外挂进程）；与 Worker 端 BENIGN_PROC_TOKENS 保持同口径。</summary>
+    private static readonly string[] BenignOverlayTokens = {
+        "omencommand", "omencc", "omen", "nahimic", "nvcontainer", "nvsphelper", "nvshare", "nvidia",
+        "radeonsoftware", "amdsoftware", "amdrsserv", "amdow", "gamebar", "xboxgamebar", "discord",
+        "overwolf", "rtss", "afterburner", "msiab", "armoury", "aicli", "aurora", "vantage", "alienware",
+        "icue", "lghub", "logitech", "razer", "synapse", "corsair", "steelseries", "gamefirst", "msi",
+    };
+    private static bool IsBenignOverlayName(string name)
+    {
+        string n = (name ?? "").ToLowerInvariant();
+        if (n.Length == 0) return false;
+        foreach (string t in BenignOverlayTokens) if (n.Contains(t)) return true;
+        return false;
     }
 
     private static readonly string[] ToolNames = { "cheatengine", "cheat", "inject", "dllinject", "extrem", "processhacker", "x64dbg", "x32dbg", "frida", "artmoney", "scylla", "horion", "ambrosial", "lunahack", "packetlogger", "megadumper" };

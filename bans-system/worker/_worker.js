@@ -146,6 +146,7 @@ export default {
     if (path === "/api/patrol/review/decide" && method === "POST") return await patrolReviewDecide(env, request);
     if (path === "/api/bds/live" && method === "POST") return await bdsLive(env, request);
     if (path === "/api/admin/cheatsigs" && method === "GET") return await adminCheatSigs(env, request);
+    if (path === "/api/admin/cheatsigs/remove" && method === "POST") return await adminCheatSigRemove(env, request);
     if (path === "/api/status") {
       const list = await loadBans(env);
       const now = Date.now();
@@ -1703,6 +1704,19 @@ async function bdsLive(env, request) {
   const patrol = (Number(w.until || 0) > Date.now() && Array.isArray(w.targets)) ? w.targets : [];
   return json({ ok: true, active: patrol.length > 0, patrol });
 }
+// 合法 OEM 游戏控制中心 / 显卡 / 录屏 / 外设 / 语音叠层软件：可能对游戏进程持有 VM 权限句柄（如 HP Omen 的性能/灯效叠层），
+// 绝不能当作「外挂进程」拉黑特征码（客户端 2.0.7 起也会跳过这些进程；服务端双重兜底，兼容旧客户端）。
+const BENIGN_PROC_TOKENS = [
+  "omencommand", "omencc", "omen", "nahimic", "nvcontainer", "nvsphelper", "nvshare", "nvidia",
+  "radeonsoftware", "amdsoftware", "amdrsserv", "amdow", "gamebar", "xboxgamebar", "discord",
+  "overwolf", "rtss", "afterburner", "msiab", "armoury", "aicli", "aurora", "vantage", "alienware",
+  "icue", "lghub", "logitech", "razer", "synapse", "corsair", "steelseries", "gamefirst", "msi",
+];
+function isBenignProcName(name) {
+  const n = String(name || "").toLowerCase();
+  if (!n) return false;
+  return BENIGN_PROC_TOKENS.some((t) => n.includes(t));
+}
 async function processCheatProcs(env, procs, now) {
   // 上报的「违规修改 Minecraft 的进程」：一律算外挂证据；并把进程 sha256 拉黑为外挂特征码（跨账号/设备累计）
   const arr = Array.isArray(procs) ? procs.slice(0, 12) : [];
@@ -1714,6 +1728,7 @@ async function processCheatProcs(env, procs, now) {
     const name = String((p && p.name) || "").trim().slice(0, 48);
     const sha = String((p && p.sha256) || "").trim().toLowerCase();
     if (!/^[a-f0-9]{16,64}$/.test(sha)) continue;
+    if (name && isBenignProcName(name)) continue; // 合法叠层/外设/显卡/OEM 软件永不拉黑为外挂特征码
     const known = sigs[sha];
     if (known) {
       known.lastAt = now; known.count = (Number(known.count) || 1) + 1;
@@ -1731,6 +1746,19 @@ async function processCheatProcs(env, procs, now) {
     await saveObjKey(env, CHEATSIG_KEY, sigs);
   }
   return hits;
+}
+async function adminCheatSigRemove(env, request) {
+  if (!isAdminKeyReq(request, env)) return json({ error: "unauthorized" }, 401);
+  let b = {}; try { b = await request.json(); } catch (e) { return json({ ok: false, error: "请求体非法" }, 400); }
+  const sha = String(b.sha256 || "").trim().toLowerCase();
+  if (!/^[a-f0-9]{16,64}$/.test(sha)) return json({ ok: false, error: "sha256 非法" }, 400);
+  const sigs = await loadObjKey(env, CHEATSIG_KEY);
+  let removed = false;
+  for (const k of Object.keys(sigs)) {
+    if (k.toLowerCase() === sha || (k.length >= 16 && sha.startsWith(k.toLowerCase()))) { delete sigs[k]; removed = true; }
+  }
+  if (removed) await saveObjKey(env, CHEATSIG_KEY, sigs);
+  return json({ ok: true, removed, remaining: Object.keys(sigs).length });
 }
 async function adminCheatSigs(env, request) {
   if (!isAdminKeyReq(request, env)) return json({ error: "unauthorized" }, 401);
@@ -1832,14 +1860,18 @@ async function clientHeartbeat(env, request) {
   ]);
   // 只看「客户端自己上报的」规则（b.rules 原始名单），不含 BDS 二次背书合并进来的服务端规则
   const reportedRules = (Array.isArray(b.rules) ? b.rules : []).map((r) => String(r || "").trim()).filter((r) => CLIENT_RULE_WEIGHTS.has(r));
-  const cloudHits = reportedRules.filter((r) => !CLIENT_NOT_CHEAT_RULES.has(r));
+  // 若客户端上报的违规进程全是合法叠层/OEM 软件（如 Omen Command Center），它触发的 desk.tool 不算外挂（旧客户端兜底）
+  const rawProcs = Array.isArray(b.cheatProcesses) ? b.cheatProcesses.filter((p) => p && p.name) : [];
+  const benignOnlyProcs = rawProcs.length > 0 && rawProcs.every((p) => isBenignProcName(p.name));
+  const cloudHits = reportedRules.filter((r) => !CLIENT_NOT_CHEAT_RULES.has(r) && !(benignOnlyProcs && r === "desk.tool"));
   // 违规修改 Minecraft 的进程：直接算外挂作弊，并把进程（sha256 特征码）拉黑进外挂特征码库
   let sigHits = [];
   try { sigHits = await processCheatProcs(env, b.cheatProcesses, now); } catch (eSig) { }
   // 系统认为有问题的玩家自动进入巡查队列（system 权重 10）
   try {
-    if (reportedRules.length || sigHits.length || d.score >= 15) {
-      const why = "系统检测: " + [...reportedRules, ...sigHits].slice(0, 6).join(", ") + (d.score ? " (score=" + d.score + ")" : "");
+    const patrolRules = benignOnlyProcs ? reportedRules.filter((r) => r !== "desk.tool") : reportedRules;
+    if (patrolRules.length || sigHits.length || (!benignOnlyProcs && d.score >= 15)) {
+      const why = "系统检测: " + [...patrolRules, ...sigHits].slice(0, 6).join(", ") + (d.score && !benignOnlyProcs ? " (score=" + d.score + ")" : "");
       await patrolUpsert(env, d.name, "system", "系统", why);
     }
   } catch (ePat) { }

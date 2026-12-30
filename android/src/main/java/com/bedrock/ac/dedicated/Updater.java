@@ -131,6 +131,12 @@ public final class Updater {
                         .putString("upd_notes", notes).apply();
                 ui.post(() -> {
                     try {
+                        if (silent) {
+                            // 自动更新（所有版本统一）：发现新版本直接下载并调起系统安装器，保留设备注册与配置
+                            Toast.makeText(act, "发现新版本 " + ver + "，正在自动下载更新…", Toast.LENGTH_SHORT).show();
+                            startDownload(act);
+                            return;
+                        }
                         new AlertDialog.Builder(act)
                                 .setTitle("发现新版本 " + ver)
                                 .setMessage((notes.isEmpty() ? "建议更新到最新版本。" : notes) + "\n\n下载完成后调起系统安装，设备注册与配置会保留。")

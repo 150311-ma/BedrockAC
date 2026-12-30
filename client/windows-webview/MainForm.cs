@@ -18,8 +18,8 @@ namespace BedrockAC.Client;
 internal sealed class MainForm : Form
 {
     public const string AppName = "BedrockAC 专用客户端";
-    public const string Version = "2.0.5";
-    public const string ClientVersion = "dedicated/2.0.5-webview";
+    public const string Version = "2.0.7";
+    public const string ClientVersion = "dedicated/2.0.7-webview";
     private const string DeviceClassWin = "ANDROID";
     private const string ScanPolicyWin = "full";
 
@@ -54,13 +54,16 @@ internal sealed class MainForm : Form
     private bool _closing;
     private string _navInfo = "";
     private readonly List<string> _diag = new();
+    private readonly bool _autoUpdate;
+    private bool _updating;
 
-    public MainForm(AppConfig cfg, bool devTools, string uiTestOut, bool uiE2E = false)
+    public MainForm(AppConfig cfg, bool devTools, string uiTestOut, bool uiE2E = false, bool autoUpdate = true)
     {
         _config = cfg;
         _devTools = devTools;
         _uiTestOut = uiTestOut;
         _uiE2E = uiE2E;
+        _autoUpdate = autoUpdate;
 
         Text = AppName + " v" + Version;
         BackColor = BgColor;
@@ -208,14 +211,103 @@ internal sealed class MainForm : Form
                 if (jd.RootElement.TryGetProperty("notes", out var np) && np.ValueKind == JsonValueKind.String) notes = np.GetString() ?? "";
             }
             catch { }
-            bool has = !string.IsNullOrWhiteSpace(latest) && string.CompareOrdinal(latest, Version) > 0;
+            bool has = VersionNewer(latest, Version);
             Post(new { type = "updateResult", ok = true, manual, current = Version, latest, notes, hasUpdate = has });
-            if (has) Log("发现新版本 " + latest + "（当前 " + Version + "）：" + notes);
+            if (has)
+            {
+                Log("发现新版本 " + latest + "（当前 " + Version + "）：" + notes);
+                if (_autoUpdate || manual) _ = BeginSelfUpdateAsync(latest, notes, manual);
+                else Log("已用 --no-auto-update 启动：跳过自动更新，可手动点「检查更新」");
+            }
             else if (manual) Log("检查更新：当前已是最新版本 " + Version);
         }
         catch (Exception ex)
         {
             if (manual) Post(new { type = "updateResult", ok = false, manual, current = Version, latest = "", notes = "", hasUpdate = false, error = ex.Message });
+        }
+    }
+
+    /// <summary>版本比较：latest 是否比 current 新（逐段数字比较，2.0.10 &gt; 2.0.9）。</summary>
+    private static bool VersionNewer(string latest, string current)
+    {
+        if (string.IsNullOrWhiteSpace(latest)) return false;
+        string[] a = latest.Trim().Split('.');
+        string[] b = (current ?? "").Trim().Split('.');
+        int n = Math.Max(a.Length, b.Length);
+        for (int i = 0; i < n; i++)
+        {
+            int x = i < a.Length && int.TryParse(a[i], out int xv) ? xv : 0;
+            int y = i < b.Length && int.TryParse(b[i], out int yv) ? yv : 0;
+            if (x != y) return x > y;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// 自动更新（与 jar 版 ClientUpdater / Android Updater 对齐）：
+    /// 下载最新 Windows 便携版 zip（/dl/&lt;channel&gt;/windows-portable）→ 复制自身为临时更新进程（--apply-update）→ 退出旧进程；
+    /// 更新进程负责：旧版改名备份 → 解压安装新版（保留 client.properties）→ 成功后删除旧版 → 重启；失败自动回滚。
+    /// </summary>
+    private async Task BeginSelfUpdateAsync(string latest, string notes, bool manual)
+    {
+        if (_updating) return;
+        _updating = true;
+        string zipPath = Path.Combine(Path.GetTempPath(), "BedrockAC-update-" + latest + ".zip");
+        try
+        {
+            string host = AppConfig.NormalizeHost(_config.Host);
+            if (string.IsNullOrWhiteSpace(host)) throw new Exception("面板地址为空");
+            string dlCh = _config.EffectiveChannel() == "server" ? "server" : "public";
+            string url = host + "/dl/" + dlCh + "/windows-portable?v=" + Uri.EscapeDataString(latest);
+            SetStatus("发现新版本 " + latest + " · 正在自动下载更新包…", "busy");
+            Log("自动更新：开始下载更新包 v" + latest + " ← " + url);
+            try { if (File.Exists(zipPath)) File.Delete(zipPath); } catch { }
+            using (var resp = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead))
+            {
+                if (!resp.IsSuccessStatusCode) throw new Exception("下载失败 HTTP " + (int)resp.StatusCode);
+                long total = resp.Content.Headers.ContentLength ?? 0;
+                using var fs = File.Create(zipPath);
+                using var hs = await resp.Content.ReadAsStreamAsync();
+                byte[] buff = new byte[81920];
+                long got = 0; int lastPct = -1;
+                while (true)
+                {
+                    int n = await hs.ReadAsync(buff, 0, buff.Length);
+                    if (n <= 0) break;
+                    fs.Write(buff, 0, n); got += n;
+                    if (got > 300L * 1024 * 1024) throw new Exception("更新包过大");
+                    if (total > 0)
+                    {
+                        int pct = (int)(got * 100 / total);
+                        if (pct >= lastPct + 20) { lastPct = pct; Log("更新包下载 " + pct + "%（" + (got / 1048576) + "/" + (total / 1048576) + " MB）"); }
+                    }
+                }
+            }
+            var fi = new FileInfo(zipPath);
+            if (fi.Length < 1024 * 1024) throw new Exception("更新包大小异常（" + fi.Length + " 字节）");
+            byte[] head = new byte[2];
+            using (var fh = File.OpenRead(zipPath)) { fh.Read(head, 0, 2); }
+            if (head[0] != 0x50 || head[1] != 0x4B) throw new Exception("更新包不是有效 zip");
+            string targetDir = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
+            string selfExe = Environment.ProcessPath ?? Path.Combine(targetDir, "BedrockAC-Client.exe");
+            string updExe = Path.Combine(Path.GetTempPath(), "BedrockAC-Client-updater-" + Environment.ProcessId + ".exe");
+            File.Copy(selfExe, updExe, true);
+            bool wasProt = _protecting;
+            if (wasProt) { try { StopProtection(true); } catch { } try { SendOfflineWait(1200); } catch { } }
+            Log("自动更新：下载完成（" + (fi.Length / 1048576) + " MB）→ 启动独立更新进程：旧版改名备份 → 解压新版 → 删除旧版 → 自动重启");
+            Post(new { type = "updateProgress", text = "正在安装更新 v" + latest + "…" });
+            var psi = new ProcessStartInfo(updExe, "--apply-update \"" + zipPath + "\" " + "\"" + targetDir + "\" " + Environment.ProcessId) { UseShellExecute = false };
+            Process.Start(psi);
+            _closing = true;
+            var loop = _loopCts; try { loop?.Cancel(); } catch { }
+            _ = Task.Run(async () => { try { await Task.Delay(900); } catch { } Environment.Exit(0); });
+        }
+        catch (Exception ex)
+        {
+            _updating = false;
+            string em = string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message;
+            SetStatus("自动更新失败：" + em + "（可稍后手动检查更新重试）", "warn");
+            Log("自动更新失败：" + em);
         }
     }
 
