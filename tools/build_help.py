@@ -143,6 +143,9 @@ def mask_rules(rules):
         seen.add(g)
         label, desc = PUBLIC_GROUPS.get(g, (g or "其他检测", "检测异常行为（具体判据与阈值不公开）"))
         out.append({"group": label, "label": label, "desc": desc})
+    # 开源仓库里 RULE_CATALOG 是匿名占位（单一「通用检测」分组），拿不到真实分类时回落到公开类别清单
+    if len(out) < len(PUBLIC_GROUPS) // 2:
+        out = [{"group": label, "label": label, "desc": desc} for label, desc in PUBLIC_GROUPS.values()]
     return out
 
 

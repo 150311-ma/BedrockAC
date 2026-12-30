@@ -17,6 +17,7 @@ BedrockAC 是一套面向 Minecraft 基岩版（BDS）的反作弊框架：包�
 | `android/` | Android 专用客户端源码 |
 | `core/` | 客户端本机环境扫描所需的公共类（服务端运动/战斗检测引擎不在仓库内） |
 | `help_src/` | 帮助中心 Markdown 文档源 |
+| `help/` | 帮助中心页面（`python tools/build_help.py` 生成，可直接用浏览器打开，含公开版/服务器版两套文档切换） |
 | `tools/` | 构建、部署、发布脚本 |
 
 ## 快速开始
@@ -35,7 +36,7 @@ BedrockAC 是一套面向 Minecraft 基岩版（BDS）的反作弊框架：包�
    python tools/build_android_client.py --all
    python tools/build_windows_webview.py
    ```
-4. **构建帮助中心**：`python tools/build_help.py`（生成 `help/index.html`）。
+4. **构建帮助中心**：`python tools/build_help.py`（生成 `help/index.html`，仓库已附带一份生成结果，可直接打开 `help/index.html` 查看）。
 
 ## 安全与脱敏
 
