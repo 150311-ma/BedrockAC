@@ -13,50 +13,35 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / "help"
-VERSION = "v1.4"
+VERSION = "v1.6"
 
 SOURCES = [
-    ("usage", "使用指南（快速上手）", "入门", "面板 / 封禁 / 用户设备 / 公告 / 回放 / 申诉复核", "help_src/usage.md"),
-    ("desktop", "桌面端支持（Windows / Linux / macOS）", "桌面与平台", "桌面平台服务端检测与能力边界", "help_src/desktop.md"),
-    ("compat", "版本兼容性", "版本与兼容", "运行环境、兼容策略与验收建议", "help_src/compat.md"),
-    ("ace", "客户端完整性检测", "进阶", "完整性校验能力概述与边界", "help_src/ace.md"),
-    ("changelog", "更新日志", "版本与兼容", "v1.0 → v1.4 主要变更", "help_src/changelog.md"),
-    ("perfreplay", "服务端复现校验", "规则与检测", "按服务器性能自动调整的服务端复现校验", "help_src/perfreplay.md"),
-    ("fingerprint", "行为特征与平台辅助", "规则与检测", "零安装的辅助证据与平台信息", "help_src/fingerprint.md"),
-    ("auto_punish", "自动处罚策略", "规则与检测", "任何外挂一律封禁（3 秒内完成）+ 重复命中按阶梯加一层", "help_src/auto_punish.md"),
-    ("client_download", "客户端下载", "入门", "本服务器专用版客户端全平台下载", "help_src/client_download.md"),
-    ("pvp_policy", "平台门控与卡顿保护", "规则与检测", "按平台能力决定检测范围与卡顿保护", "help_src/pvp_policy.md"),
-    ("dedicated_client", "专用客户端与进服提示", "入门", "三平台/三版本客户端、设备绑定、公告与更新", "help_src/dedicated_client.md"),
-    ("harmony_zyt", "鸿蒙与卓易通适配", "桌面与平台", "设备类型判定、扫描策略与使用建议", "help_src/harmony_zyt.md"),
+    ("player_guide", "新玩家上手指南", "开始", "进服、客户端、填玩家名、开始保护", "help_src/player_guide.md"),
+    ("server_info", "本服务器信息与客户端密钥", "开始", "服务器地址、查询 / 申诉入口、客户端密钥", "help_src/server_info.md"),
+    ("client_download", "客户端下载（本服务器专用版）", "开始", "本服务器专用版客户端全平台下载", "help_src/client_download.md"),
+    ("dedicated_client", "客户端使用与设备绑定", "开始", "开始 / 停止保护、设备绑定、换机与公告", "help_src/dedicated_client.md"),
+    ("false_positive", "误报怎么分辨（自查）", "封禁与申诉", "卡顿、传送、药水、滑翔、连跳…哪些情况会被误判", "help_src/false_positive.md"),
+    ("appeal_guide", "被封了怎么申诉", "封禁与申诉", "申诉入口、怎么写、多久有结果、设备封禁", "help_src/appeal_guide.md"),
+    ("punish_rules", "处罚规则（玩家版）", "封禁与申诉", "哪些算外挂、封多久、阶梯加罚、只提示的情况", "help_src/punish_rules.md"),
     ("license", "软件许可协议（LICENSE）", "许可与条款", "授权范围、限制、免责与终止", "LICENSE.md"),
     ("terms", "服务条款（TERMS OF SERVICE）", "许可与条款", "面板/反作弊服务、玩家告知与数据处理", "TERMS_OF_SERVICE.md"),
     ("authors", "作者署名（AUTHORS）", "许可与条款", "作者、致谢与署名要求", "AUTHORS.md"),
-    ("qq_bot", "QQ 连接器（QQ 机器人）", "进阶", "QQ 群 / 私聊管理、权限模型、命令、通知与部署要点", "help_src/qq_bot.md"),
 ]
 
 TROUBLESHOOTING = [
-    ("玩家进服会看到什么提示", "每次进服会收到一条通用告知：「[BedrockAC] 本服务器已启用反作弊保护，继续游戏即表示同意接受客户端安全检测。」"),
-    ("为什么封禁提示只写“移动异常”之类的分类", "玩家提示只公开模糊分类（移动/战斗/数据包/交互/操作特征/客户端环境/异常行为）与封禁时长，不显示具体检测项、评分、阈值或信誉分。"),
-    ("外挂会「仅提示不封禁」吗", "不会。作弊类规则（含原仅提示类）命中即封禁并踢出，3 秒内完成；只有纯辅助信息与卡顿降级只提示不封禁。"),
-    ("真正外挂重复命中怎么算", "首犯按原规则时长；同一玩家之后每再次命中真正外挂 / 作弊，按阶梯往上加一层：1 分钟 → 10 分钟 → 1 小时 → 1 天 → 1 个月 → 1 年 → 永久（如原本 1 小时→1 天、1 天→1 个月、1 年→永久）。"),
-    ("为什么玩家说看不到信誉分 / 检测项名称了", "新版已不再向玩家展示信誉分、等级分层、检测项名称、评分等内部信息，只保留模糊分类。"),
-    ("自动封禁的回放视频怎么没看到", "管理面板打开并登录后会自动为有证据的新封禁生成 3D 回放视频并挂到记录；也可点开「服务端证据」在浏览器内回放或手动导出 MP4。"),
-    ("公告怎么发布 / 服务器关闭通知", "面板「公告」页发布后，会推送到管理面板、帮助中心与专用客户端（不依赖游戏服务器在线）。"),
-    ("客户端提示未注册 / 已绑定其他设备", "设备已与玩家绑定（手机 + 电脑各一台）；在面板「用户管理」中解绑、修改设备码或重置全部即可。"),
-    ("同设备换小号 / 设备封禁", "面板「新增封禁」可勾选「同时封禁机器码」；被封设备连接客户端会被拒绝并被请出服务器，解封后自动恢复。"),
-    ("客户端扫描到外挂后自动封禁", "服务端校验通过的高危外挂 / 注入特征会自动云端拉黑并同步设备封禁；如认为误判可通过申诉反馈。"),
-    ("公开状态页看不到在线人数 / TPS", "公开页只显示在线 / 离线状态；管理员登录面板后可查看详细指标。"),
-    ("申诉提交频繁被拒绝", "申诉通道有频率限制，请稍后再试。"),
-    ("自检显示成功但玩家没被踢", "自检会绕过 OP 豁免；若仍不生效请查看服务端日志或确认脚本网络模块权限。"),
-    ("玩家进服后反作弊不生效", "OP 豁免开启（fzbop on）时 OP 不受检测与处罚；可关闭豁免或用非 OP 账号测试。"),
-    ("面板列表空白 / 加载失败", "确认登录密钥正确、服务端与面板版本匹配；必要时重新部署面板。"),
-    ("被爆炸击飞却提示移动异常", "请升级到最新版反作弊脚本；仍有误报可将记录反馈给服主。"),
-    ("解封时间相差 8 小时", "请升级到最新版封禁同步包（统一按北京时间显示）。"),
-    ("玩家被封后还能进入服务器", "检查封禁同步包是否正常运行、OP 豁免是否开启；必要时重启服务器。"),
-    ("修改梯度处罚后多久生效", "分值（权重）会很快同步到服务端；当前处罚规则统一按自动处罚策略执行，旧版逐项动作与封禁分钟列不参与计算。"),
-    ("桌面端检测是否要求玩家安装客户端", "不要求。未安装时只走服务端检测；安装专用客户端后可获得额外的桌面环境检测、设备绑定与公告/更新推送。"),
+    ("进服约 6 秒后被踢，提示「请运行反作弊客户端」", "先打开专用客户端，填对玩家名（与进服 ID 完全一致），点「开始保护」看到「连接成功」后再进服；游戏期间保持客户端运行。"),
+    ("客户端提示连接成功，但进服还是被踢", "核对客户端里的玩家名是否与游戏 ID 逐字一致（大小写、空格）；确认客户端网络正常；仍有问题把提示截图发给管理员。"),
+    ("进服提示「此设备已被封禁」", "被封的是这台设备（机器码），不是账号。管理员解封对应封禁记录时设备封禁会自动解除；长时间未恢复请把玩家名、提示文字和时间发给管理员。"),
+    ("客户端提示「未注册」或「已绑定其他设备」", "每个玩家最多绑定手机 + 电脑各一台；换机或重装后请联系管理员在后台解绑旧设备 / 修改设备码，不要借用他人设备码。"),
+    ("被封了但我觉得是误判", "先按「误报怎么分辨（自查）」核对当时情况，再到面板对生效中的封禁点「申诉」，写清时间、当时在做什么与理由。"),
+    ("申诉提交不了 / 提示已有工单", "同一条封禁 24 小时内只能提交一次；已解封、已过期的记录不能申诉。"),
+    ("提示「检测到违规行为（移动异常）」是什么意思", "只表示动作类检测命中，括号里是模糊分类，不是具体检测项。常见误判来源（卡顿、传送、药水、滑翔、连跳等）见「误报怎么分辨（自查）」。"),
+    ("提示「检测到异常行为（……），已记录」会被封吗", "这种只是辅助信息提示，不封禁也不踢出；若伴随封禁提示则以封禁为准。"),
+    ("换手机 / 换电脑了怎么办", "在新设备打开客户端，填相同玩家名并点「开始保护」；若提示超出绑定数量，请联系管理员在后台解绑旧设备。"),
+    ("客户端怎么更新", "jar 版会自动更新（先备份旧版再装新版，失败自动恢复）；Windows / Android 在「客户端下载（本服务器专用版）」页重新下载安装最新版即可。"),
+    ("「客户端密钥」是什么、在哪看", "用于连接本服务器保护服务的密钥。本服务器专用版客户端已预置，无需手填；使用公开版客户端时需要填「本服务器信息与客户端密钥」页里的密钥。"),
+    ("公告在哪里看", "进游戏、管理面板、专用客户端都会显示服务器公告。"),
 ]
-
 # 公开版专属文章（与服务器自用文档完全分离，不包含任何具体服务器内容）
 PUBLIC_SOURCES = [
     ("p_guide", "使用指南（快速上手）", "入门", "面板 / 封禁 / 用户设备 / 处罚 / 公告 / 申诉 / 回放", "help_src/public/guide.md"),
@@ -385,8 +370,8 @@ const elArt = document.getElementById('content');
 let EDITION='server';
 try{ const _e=localStorage.getItem('bedrockac_help_edition'); if(_e==='public'||_e==='server') EDITION=_e; }catch(e){}
 const EDITIONS={
-  server:{ label:'本服务器专版', desc:'当前服务器自用说明：本服玩家与管理员使用' },
-  public:{ label:'主流公开版', desc:'面向公开分发的标准版本：包含版本说明、获取方式与服主部署教学' }
+  server:{ label:'本服务器专版', desc:'本服务器玩家指南：进服与客户端、误报分辨、申诉流程（不含部署教学）' },
+  public:{ label:'主流公开版', desc:'面向服主与开发者：部署教学、版本与获取方式、客户端分发' }
 };
 const byIdServer={}; (DATA.articles||[]).forEach(a=>byIdServer[a.id]=a);
 const byIdPublic={}; (DATA.publicArticles||[]).forEach(a=>byIdPublic[a.id]=a);
@@ -395,7 +380,9 @@ let LAST_SHOWN='home';
 function plain(html){ const d=document.createElement('div'); d.innerHTML=html; return (d.textContent||'').replace(/\s+/g,' '); }
 function editionBanner(){
   const e=EDITIONS[EDITION]||EDITIONS.server;
-  const extra = EDITION==='public' ? '<br>获取方式：客户端密钥请向所在服务器的服主/管理员获取；公开版客户端可在「客户端下载」页直接下载，源码见开源仓库。' : '';
+  const extra = EDITION==='public'
+    ? '<br>获取方式：客户端密钥请向所在服务器的服主/管理员获取；公开版客户端可在「客户端下载」页直接下载，源码见开源仓库。'
+    : '<br>本服务器的地址、封禁查询面板与客户端密钥见「本服务器信息与客户端密钥」。';
   return '<div class="edition-banner"><span class="eb-tag">文档版本</span><b>'+e.label+'</b> · '+e.desc+extra+'</div>';
 }
 function applyEdition(){
@@ -511,6 +498,40 @@ window.addEventListener('hashchange', ()=>{ const m=location.hash.match(/^#artic
   show(m?m[1]:'home', false);
 })();'''
 
+def server_info():
+    """本服务器真实信息（仅本机 keys.local.json 有值时生效；导出/公开包里自动回落为占位文案）。"""
+    kf = ROOT / "bans-system" / "keys.local.json"
+    kk = {}
+    try:
+        if kf.is_file():
+            kk = json.loads(kf.read_text(encoding="utf-8"))
+    except Exception:
+        kk = {}
+    host = str(kk.get("BDS_HOST") or "").strip()
+    port = str(kk.get("BDS_PORT") or "").strip()
+    addr = (host + ":" + port) if host and port else (host or "")
+    bh = str(kk.get("BANS_HOST") or "").strip()
+    if bh.startswith("xn--") or ".xn--" in bh:
+        try:
+            bh = bh.encode("ascii").decode("idna")
+        except Exception:
+            pass
+    panel = ("https://" + bh + "/") if bh else ""
+    return {"addr": addr, "panel": panel, "key": str(kk.get("CLIENT_KEY") or "").strip()}
+
+
+def server_tokens(text):
+    """把 %%SERVER_ADDR%% / %%PANEL_URL%% / %%CLIENT_KEY%% 换成本服务器真实值；无 keys 时用中性文案。"""
+    si = server_info()
+    for a, b in (
+        ("%%SERVER_ADDR%%", si["addr"] or "以服务器公告为准"),
+        ("%%PANEL_URL%%", si["panel"] or "本服务器封禁查询面板"),
+        ("%%CLIENT_KEY%%", si["key"] or "向服主 / 管理员获取"),
+    ):
+        text = text.replace(a, b)
+    return text
+
+
 def html_page(rules, articles, pub_articles):
     rule_count = len(rules)
     # 规则页
@@ -529,73 +550,70 @@ def html_page(rules, articles, pub_articles):
 
     tb_parts = ['<div class="tbl-wrap"><table class="tbl"><thead><tr><th style="width:240px">现象</th><th>处理 / 原因</th></tr></thead><tbody>']
     for q, a in TROUBLESHOOTING:
-        tb_parts.append(f'<tr><td><b>{inline(scrub_rule_ids(q))}</b></td><td>{inline(scrub_rule_ids(a))}</td></tr>')
+        tb_parts.append(f'<tr><td><b>{inline(scrub_rule_ids(server_tokens(q)))}</b></td><td>{inline(scrub_rule_ids(server_tokens(a)))}</td></tr>')
     tb_parts.append("</tbody></table></div>")
     trouble_html = "\n".join(tb_parts)
 
-    # 侧栏条目
+    # 侧栏条目（本服务器专版 = 玩家向：开始 / 封禁与申诉 / 许可与条款）
     nav = []
     last_group = None
     art_by_id = {a["id"]: a for a in articles}
-    # 侧栏顺序按分组固定：入门(首页/使用指南/零安装) → 规则与检测 → 桌面与平台 → 版本与兼容 → 进阶
     order = [
-        ("home", "帮助首页", "入门"),
-        ("usage", art_by_id["usage"]["title"], "入门"),
-        ("dedicated_client", art_by_id["dedicated_client"]["title"], "入门"),
-        ("client_download", art_by_id["client_download"]["title"], "入门"),
-        ("rules", f"检测能力（{rule_count} 类）", "规则与检测"),
-        ("auto_punish", art_by_id["auto_punish"]["title"], "规则与检测"),
-        ("perfreplay", art_by_id["perfreplay"]["title"], "规则与检测"),
-        ("fingerprint", art_by_id["fingerprint"]["title"], "规则与检测"),
-        ("pvp_policy", art_by_id["pvp_policy"]["title"], "规则与检测"),
-        ("trouble", "故障排查速查", "规则与检测"),
-        ("desktop", art_by_id["desktop"]["title"], "桌面与平台"),
-        ("harmony_zyt", art_by_id["harmony_zyt"]["title"], "桌面与平台"),
-        ("compat", art_by_id["compat"]["title"], "版本与兼容"),
-        ("changelog", art_by_id["changelog"]["title"], "版本与兼容"),
-        ("qq_bot", art_by_id["qq_bot"]["title"], "进阶"),
-        ("ace", art_by_id["ace"]["title"], "进阶"),
+        ("home", "帮助首页", "开始"),
+        ("player_guide", art_by_id["player_guide"]["title"], "开始"),
+        ("server_info", art_by_id["server_info"]["title"], "开始"),
+        ("client_download", art_by_id["client_download"]["title"], "开始"),
+        ("dedicated_client", art_by_id["dedicated_client"]["title"], "开始"),
+        ("false_positive", art_by_id["false_positive"]["title"], "封禁与申诉"),
+        ("appeal_guide", art_by_id["appeal_guide"]["title"], "封禁与申诉"),
+        ("punish_rules", art_by_id["punish_rules"]["title"], "封禁与申诉"),
+        ("rules", f"检测能力（{rule_count} 类）", "封禁与申诉"),
+        ("trouble", "常见问题速查", "封禁与申诉"),
         ("license", art_by_id["license"]["title"], "许可与条款"),
         ("terms", art_by_id["terms"]["title"], "许可与条款"),
         ("authors", art_by_id["authors"]["title"], "许可与条款"),
     ]
-    entries = [(eid, title, group, "") for eid, title, group in order]
-    for eid, title, group, desc in entries:
+    for eid, title, group in order:
         if group != last_group:
             nav.append(f'<div class="nav-group">{esc(group)}</div>')
             last_group = group
-        _sc = ' data-scope="public"' if eid in ("editions", "deploy_guide") else ''
-        nav.append(f'<a class="nav-item" data-id="{eid}"{_sc} href="#article/{eid}"><span>{esc(title)}</span></a>')
+        nav.append(f'<a class="nav-item" data-id="{eid}" href="#article/{eid}"><span>{esc(title)}</span></a>')
     nav_html = "\n".join(nav)
 
-    # 首页
-    home = f'''
-<p class="lead"><b>BedrockAC</b> 是基岩版 Minecraft 的 <b>反作弊系统</b>（{VERSION}）：服务端实时检测 + 封禁面板管理 + 可选专用客户端（Windows / Android / jar）。无需在玩家电脑上常驻任何程序，管理员在网页里即可管理处罚、查看 3D 回放证据与发布公告。</p>
+    ico_start = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg>'
+    ico_rule = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v15"/><path d="M5 7h14"/><path d="M7 7l-3 6.5h6z"/><path d="M17 7l-3 6.5h6z"/><path d="M8 20h8"/></svg>'
+    ico_shield = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 2.8v5.4c0 4.4-3 7.6-7 9.8-4-2.2-7-5.4-7-9.8V5.8z"/><path d="M8.8 12l2.3 2.3 4.3-4.5"/></svg>'
+    ico_deploy = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="5" rx="1.2"/><rect x="4" y="14" width="16" height="5" rx="1.2"/><path d="M8 7.5h.01M8 16.5h.01"/></svg>'
+    ico_replay = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9l5 3-5 3z"/></svg>'
+    ico_chat = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8"/><path d="M8 12h5"/></svg>'
+    ico_dl = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="M7.5 11.5L12 16l4.5-4.5"/><path d="M5 19h14"/></svg>'
+    ico_wrench = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.7-3.7a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z"/></svg>'
+
+    # 首页（本服务器专版：先给服务器信息 + 玩家最关心的误报/申诉入口）
+    home = server_tokens(f'''
+<p class="lead"><b>欢迎来到本服务器</b>：这里是给<b>本服务器玩家</b>看的指南 —— 怎么进服、怎么装客户端、<b>被误判了怎么分辨</b>、<b>被封了怎么申诉</b>。</p>
 <div class="cards">
-  <a class="card" href="#article/usage"><b><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/><circle cx="12" cy="12" r="0.6" fill="currentColor"/></svg>快速上手</b><span>面板功能、封禁 / 用户设备 / 公告 / 申诉 / 回放</span></a>
-  <a class="card" href="#article/auto_punish"><b><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v15"/><path d="M5 7h14"/><path d="M7 7l-3 6.5h6z"/><path d="M17 7l-3 6.5h6z"/><path d="M8 20h8"/></svg>处罚规则</b><span>任何外挂一律封禁（3 秒内）；重复命中按阶梯加一层</span></a>
-  <a class="card" href="#article/client_download"><b><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="M7.5 11.5L12 16l4.5-4.5"/><path d="M5 19h14"/></svg>客户端下载</b><span>本服务器专用版：Windows 安装版 / 便携版 / Android APK / jar</span></a>
-  <a class="card" data-go="rules"><b><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 2.8v5.4c0 4.4-3 7.6-7 9.8-4-2.2-7-5.4-7-9.8V5.8z"/><path d="M8.8 12l2.3 2.3 4.3-4.5"/></svg>检测能力</b><span>查看全部 {rule_count} 类检测能力概述</span></a>
-  <a class="card" href="#article/qq_bot"><b><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8"/><path d="M8 12h5"/></svg>QQ 连接器</b><span>QQ 群 / 私聊管理、权限模型与公告通知</span></a>
-  <a class="card" data-go="trouble"><b><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.7-3.7a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z"/></svg>出问题先看这里</b><span>进服提示、客户端绑定、封禁与回放视频</span></a>
+  <a class="card" href="#article/player_guide"><b>{ico_start}新玩家上手指南</b><span>进服顺序、客户端、填玩家名、开始保护</span></a>
+  <a class="card" href="#article/client_download"><b>{ico_dl}客户端下载</b><span>本服务器专用版：Windows 安装版 / 便携版 / Android / jar</span></a>
+  <a class="card" href="#article/false_positive"><b>{ico_shield}误报怎么分辨</b><span>卡顿、传送、药水、滑翔、连跳…哪些情况像误判</span></a>
+  <a class="card" href="#article/appeal_guide"><b>{ico_rule}被封了怎么申诉</b><span>申诉入口、怎么写、多久有结果、设备封禁</span></a>
+  <a class="card" href="#article/punish_rules"><b>{ico_rule}处罚规则（玩家版）</b><span>哪些算外挂、封多久、阶梯加罚、只提示的情况</span></a>
+  <a class="card" data-go="trouble"><b>{ico_wrench}常见问题速查</b><span>被踢、连不上、设备绑定、公告、更新</span></a>
 </div>
-<h2>常用入口</h2>
+<h2>本服务器信息</h2>
 <table class="tbl"><tbody>
-<tr><td style="width:170px"><b>管理面板</b></td><td>浏览器打开你的封禁面板域名 → 「管理登录」→ 输入管理员密钥（向服主获取）</td></tr>
-<tr><td><b>玩家进服提示</b></td><td>每次进服看到「[BedrockAC] 本服务器已启用反作弊保护，继续游戏即表示同意接受客户端安全检测。」</td></tr>
-<tr><td><b>控制台开关</b></td><td><code>fzbop on</code>：OP 豁免任何检测与处罚（默认）；<code>fzbop off</code>：OP 也按普通玩家检测与处罚</td></tr>
-<tr><td><b>常用管理</b></td><td><code>/ban 玩家 原因</code>、<code>/unban 玩家</code>、<code>/kick 玩家 原因</code>、<code>/scriptevent ac:ban &lt;管理员密钥&gt;|玩家|原因</code></td></tr>
+<tr><td style="width:180px"><b>服务器地址</b></td><td><code>%%SERVER_ADDR%%</code></td></tr>
+<tr><td><b>封禁查询 / 申诉</b></td><td>%%PANEL_URL%%（在「封禁处理」里搜自己的玩家名）</td></tr>
+<tr><td><b>客户端密钥</b></td><td><code>%%CLIENT_KEY%%</code> —— 本服务器专用版客户端已预置，无需手填；用公开版客户端时才需要填写</td></tr>
 </tbody></table>
-<h2>核心概念</h2>
+<h2>玩家最常看的</h2>
 <ul>
-<li><b>零安装服务端检测：</b>基岩版服务端可下发行为包与资源包；移动、战斗、交互、数据包与服务端复现等检测对所有平台一致生效，进服即生效。</li>
-<li><b>处罚规则：</b>任何外挂（含原「仅提示」类作弊规则）一律封禁 + 踢出，3 秒内完成；同一玩家之后每再次命中按阶梯往上加一层（1 分钟 → 10 分钟 → 1 小时 → 1 天 → 1 个月 → 1 年 → 永久封禁）；仅纯辅助信息与卡顿降级只提示。</li>
-<li><b>玩家告知：</b>提示以 <code>[BedrockAC]</code> 开头，只告知模糊违规分类（移动 / 战斗 / 数据包 / 交互 / 操作特征 / 客户端环境 / 异常行为）与时长，不显示信誉分、检测项名称、评分或阈值。</li>
-<li><b>3D 回放与公告：</b>封禁前轨迹与周围方块会生成 3D 回放视频（管理面板打开时自动生成并挂到记录）；公告可推送到面板、帮助中心与客户端，不依赖游戏服务器。</li>
-<li><b>专用客户端（可选）：</b>Windows / Android / jar 三平台、公开 / 服务器 / 个人三版本；设备绑定（手机 + 电脑各一台）、环境检测、悬浮窗、应用内更新与公告弹窗。</li>
-<li><b>OP 豁免：</b><code>fzbop on</code>（默认）时 OP 不受检测、不被任何方式封禁 / 踢出；自检按钮会绕过豁免真正踢出目标方便测试。</li>
+<li><b>进服顺序：</b>先打开专用客户端 → 填玩家名（与进服 ID 完全一致）→ 点「开始保护」看到「连接成功」→ 再进游戏。不带客户端约 6 秒后会被请出，并提示「[BedrockAC] 请运行反作弊客户端」。</li>
+<li><b>觉得被误判：</b>先按「误报怎么分辨（自查）」核对当时情况（卡顿 / 传送 / 药水 / 滑翔 / 连跳 / 掉帧），再到面板对生效中的封禁点「申诉」。</li>
+<li><b>申诉写法：</b>写清时间、当时在做什么、理由，可留联系方式；同一条封禁 24 小时内只能提交一次，已解封 / 已过期的记录不能申诉。</li>
+<li><b>设备被封：</b>提示「[BedrockAC] 此设备已被封禁」说明封的是设备（机器码）；管理员解封对应记录时自动解除，长期未恢复请把玩家名、提示文字和时间发给管理员。</li>
 </ul>
-'''
+''')
 
     # ── 公开版专属导航 / 首页 / 故障排查（独立文档集，不含本服务器内容）──
     pub_by_id = {a["id"]: a for a in pub_articles}
@@ -633,15 +651,6 @@ def html_page(rules, articles, pub_articles):
         pub_tb.append(f'<tr><td><b>{inline(scrub_rule_ids(q))}</b></td><td>{inline(scrub_rule_ids(a))}</td></tr>')
     pub_tb.append("</tbody></table></div>")
     pub_trouble_html = "\n".join(pub_tb)
-
-    ico_start = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg>'
-    ico_rule = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v15"/><path d="M5 7h14"/><path d="M7 7l-3 6.5h6z"/><path d="M17 7l-3 6.5h6z"/><path d="M8 20h8"/></svg>'
-    ico_shield = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 2.8v5.4c0 4.4-3 7.6-7 9.8-4-2.2-7-5.4-7-9.8V5.8z"/><path d="M8.8 12l2.3 2.3 4.3-4.5"/></svg>'
-    ico_deploy = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="5" rx="1.2"/><rect x="4" y="14" width="16" height="5" rx="1.2"/><path d="M8 7.5h.01M8 16.5h.01"/></svg>'
-    ico_replay = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9l5 3-5 3z"/></svg>'
-    ico_chat = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8"/><path d="M8 12h5"/></svg>'
-    ico_dl = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="M7.5 11.5L12 16l4.5-4.5"/><path d="M5 19h14"/></svg>'
-    ico_wrench = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.7-3.7a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z"/></svg>'
 
     pub_home = f'''
 <p class="lead"><b>BedrockAC 主流公开版</b>（{VERSION}）：基岩版 Minecraft 的完整反作弊方案——服务端实时检测 + 封禁管理面板 + 可选专用客户端（Windows / Android / jar），支持 3D 回放证据、多端公告与 QQ 连接器。</p>
@@ -1164,11 +1173,11 @@ def html_page_v2(data_js, rule_count):
 
 def main():
     rules = mask_rules(parse_rules())
-    dl_srv = build_downloads_html("server")
+    dl_srv = server_tokens(build_downloads_html("server"))
     dl_pub = build_downloads_html("public")
     articles = []
     for aid, title, group, desc, rel in SOURCES:
-        md = scrub_rule_ids(strip_detailed_sections(read(rel)))
+        md = server_tokens(scrub_rule_ids(strip_detailed_sections(read(rel))))
         h = md_to_html(md)
         if "[[CLIENT_DOWNLOADS]]" in h:
             h = h.replace("<p>[[CLIENT_DOWNLOADS]]</p>", dl_srv).replace("[[CLIENT_DOWNLOADS]]", dl_srv)
