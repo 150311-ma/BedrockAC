@@ -147,6 +147,8 @@ public final class GuardService extends Service {
             return t;
         });
         exec.execute(this::tick);
+        // 保护期间每 20 秒复扫一次本机环境与内存（与 Windows / jar 客户端统一）
+        try { exec.schedule(this::scanTick, 5, TimeUnit.SECONDS); } catch (Exception ignored) { }
         // 公告独立轮询：直连 Worker /api/public/announce，不依赖游戏服务器(BDS)在线
         annExec = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "bedrockac-announce");
@@ -193,6 +195,43 @@ public final class GuardService extends Service {
         } catch (Exception ignored) { }
     }
 
+    /** 保护期间周期复扫本机环境与内存（20 秒），结果写入 scanScore/scanLevel/scanRules 供心跳上报。 */
+    private void scanTick() {
+        try {
+            com.bedrock.ac.Report rr = com.bedrock.ac.client.BedrockAcClient.scan();
+            if (rr != null) {
+                StringBuilder rb = new StringBuilder();
+                for (com.bedrock.ac.Report.Evidence ev : rr.evidence()) {
+                    if (rb.length() > 0) rb.append(',');
+                    if (rb.length() < 200) rb.append(ev.rule);
+                }
+                prefs.edit().putInt("scanScore", rr.score()).putString("scanLevel", rr.level()).putString("scanRules", rb.toString()).apply();
+            }
+        } catch (Throwable ignored) { }
+        ScheduledExecutorService e = exec;
+        if (e != null && !e.isShutdown()) {
+            try { e.schedule(this::scanTick, 20, TimeUnit.SECONDS); } catch (Exception ignored) { }
+        }
+    }
+
+    /** 客户端版本（与 Windows / jar 一致：dedicated/<versionName>）。 */
+    private String appVersion() {
+        try {
+            String vn = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            if (vn != null && vn.trim().length() > 0) return "dedicated/" + vn.trim();
+        } catch (Exception ignored) { }
+        return "dedicated/1.1.1";
+    }
+
+    /** 与服务端校验口径一致的平台名：Android / AndroidHarmonyOS(AOSP_COMPAT) / HarmonyOS(PURE_HARMONYOS)。 */
+    private String platformOfDevice() {
+        try {
+            com.bedrock.ac.client.AndroidProbe pr = new com.bedrock.ac.client.AndroidProbe(this);
+            com.bedrock.ac.HarmonyDetect.DeviceClass dc = com.bedrock.ac.HarmonyDetect.DeviceClass.valueOf(pr.harmonyClass());
+            return com.bedrock.ac.HarmonyDetect.platformOf(dc);
+        } catch (Throwable ignored) { return "Android"; }
+    }
+
     private void tick() {
         boolean ok = false;
         try {
@@ -200,7 +239,7 @@ public final class GuardService extends Service {
         } catch (Throwable e) {
             Log.w(TAG, "heartbeat tick error", e);
         }
-        final long next = ok ? 300 : 20;
+        final long next = ok ? 300 : 15;
         ScheduledExecutorService e = exec;
         if (e != null && !e.isShutdown()) {
             try { e.schedule(this::tick, next, TimeUnit.SECONDS); } catch (Exception ignored) { }
@@ -380,7 +419,7 @@ public final class GuardService extends Service {
         HttpURLConnection c = null;
         try {
             JSONObject b = new JSONObject();
-            b.put("name", name); b.put("machineCode", mc); b.put("platform", "Android"); b.put("version", "dedicated/1.0.0");
+            b.put("name", name); b.put("machineCode", mc); b.put("platform", platformOfDevice()); b.put("version", appVersion());
             c = (HttpURLConnection) new URL(host + "/api/client/enroll").openConnection();
             c.setRequestMethod("POST"); c.setConnectTimeout(8000); c.setReadTimeout(12000); c.setDoOutput(true);
             c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
@@ -443,18 +482,7 @@ public final class GuardService extends Service {
             com.bedrock.ac.client.AndroidProbe probeSvc = new com.bedrock.ac.client.AndroidProbe(ctx);
             String mc = probeSvc.machineCode();
             String devCls = probeSvc.harmonyClass();
-            // 每次心跳前复扫一次（含内存扫描与自保护），捕获保护期间新出现的注入/修改
-            try {
-                com.bedrock.ac.Report rr = com.bedrock.ac.client.BedrockAcClient.scan();
-                if (rr != null) {
-                    StringBuilder rb = new StringBuilder();
-                    for (com.bedrock.ac.Report.Evidence ev : rr.evidence()) {
-                        if (rb.length() > 0) rb.append(',');
-                        if (rb.length() < 200) rb.append(ev.rule);
-                    }
-                    prefs.edit().putInt("scanScore", rr.score()).putString("scanLevel", rr.level()).putString("scanRules", rb.toString()).apply();
-                }
-            } catch (Throwable ignored) { }
+            // 扫描结果由 scanTick 每 20 秒刷新（与 Windows / jar 统一），心跳直接读最新结果
             String sec = readSecret(mc);
             if (sec == null) sec = "";
             if (sec.isEmpty()) {
@@ -506,7 +534,7 @@ public final class GuardService extends Service {
             body.put("platform", com.bedrock.ac.HarmonyDetect.platformOf(dc));
             body.put("deviceClass", devCls);
             body.put("scanPolicy", com.bedrock.ac.HarmonyDetect.scanPolicyOf(dc));
-            body.put("version", "dedicated/1.0.0");
+            body.put("version", appVersion());
             body.put("machineCode", mc);
             body.put("score", score);
             body.put("level", level);
@@ -544,7 +572,9 @@ public final class GuardService extends Service {
                 String err = "";
                 try { err = new JSONObject(resp).optString("error", ""); } catch (Exception ignored) { }
                 if (err.contains("签名") || err.contains("challenge") || err.contains("ts")) {
-                    updateStatus("心跳校验失败（401）：" + err, "心跳校验失败：设备密钥/签名不符");
+                    // 设备密钥失效：清除本地密钥，下一轮自动重新注册设备（与 Windows / jar 统一）
+                    prefs.edit().remove("deviceSecret").remove("deviceSecretEnc").apply();
+                    updateStatus("心跳校验失败（401）：" + err + " · 将自动重新注册设备", "心跳校验失败：设备密钥/签名不符，将重注册");
                 } else {
                     updateStatus("连接被拒：客户端密钥无效（401）", "客户端密钥无效（401）");
                 }

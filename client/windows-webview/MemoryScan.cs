@@ -433,15 +433,20 @@ internal static class MemoryScan
         return false;
     }
 
-    /// <summary>纯函数：持有 Minecraft 写/注入权限句柄的进程路径是否可疑（排除系统目录与 Program Files，避免误报杀软/显卡/录屏）。</summary>
+    /// <summary>纯函数：持有 Minecraft 写/注入权限句柄的进程路径是否可疑。
+    /// 只认「用户可写临时区/下载区/公共目录」里的进程（注入器常见落点）；系统目录、Program Files、WindowsApps（OEM 游戏控制中心）、
+    /// AppData\Local\Programs（常见正当软件安装目录）一律不算，避免误报 HP Omen / 显卡 / 录屏 / 杀软等合法软件。</summary>
+    private static readonly string[] SuspiciousModifierPathTokens = {
+        "\\temp\\", "\\windows\\temp\\", "\\downloads\\", "\\users\\public\\",
+        "\\$recycle", "\\appdata\\local\\temp\\", "\\appdata\\roaming\\temp\\",
+    };
     internal static bool IsSuspiciousModifierPath(string path)
     {
         if (string.IsNullOrWhiteSpace(path)) return false;
         string p = path.ToLowerInvariant();
-        if (p.StartsWith(@"c://windows//")) return false;
-        if (p.StartsWith(@"c://program files//")) return false;
-        if (p.StartsWith(@"c://program files (x86)//")) return false;
-        return true;
+        if (p.Contains("\\windowsapps\\")) return false;
+        foreach (string t in SuspiciousModifierPathTokens) { if (p.Contains(t)) return true; }
+        return false;
     }
 
     /// <summary>枚举系统句柄：找出对目标（Minecraft）进程持有 VM_WRITE + VM_OPERATION 权限的进程（修改/注入/调试器）。</summary>
@@ -598,9 +603,12 @@ internal static class MemoryScan
             if (IsAddrInAnyModule(0x0000000001234000UL, ranges)) return false;
             if (!IsAddrInAnyModule(0UL, ranges)) return false;
             // 注入器进程路径判定：系统目录/Program Files 不算可疑，临时目录/用户目录算可疑
-            if (IsSuspiciousModifierPath(@"C://Windows//System32//vmtoolsd.exe")) return false;
-            if (IsSuspiciousModifierPath(@"C://Program Files//NVIDIA Corporation//nvinject.exe")) return false;
-            if (!IsSuspiciousModifierPath(@"C://Users//steve//AppData//Local//Temp//injector.exe")) return false;
+            if (IsSuspiciousModifierPath(@"C:\Windows\System32\vmtoolsd.exe")) return false;
+            if (IsSuspiciousModifierPath(@"C:\Program Files\NVIDIA Corporation\nvinject.exe")) return false;
+            if (IsSuspiciousModifierPath(@"C:\Program Files\WindowsApps\OmenCommandCenter\OmenCommandCenterBackground.exe")) return false;
+            if (IsSuspiciousModifierPath(@"C:\Users\steve\AppData\Local\Programs\Discord\Discord.exe")) return false;
+            if (!IsSuspiciousModifierPath(@"C:\Users\steve\AppData\Local\Temp\injector.exe")) return false;
+            if (!IsSuspiciousModifierPath(@"C:\Users\steve\Downloads\loader.exe")) return false;
             return true;
         }
         catch { return false; }

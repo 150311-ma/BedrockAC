@@ -18,7 +18,7 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 KEYS = ROOT / "bans-system" / "keys.local.json"
 PKG = ROOT / "build" / "安装包"
-CHUNK = 20 * 1024 * 1024  # 20MB / 块（KV 单值上限 25MiB）
+CHUNK = 4 * 1024 * 1024  # 4MB / 块（大块 KV 冷读慢、首字节延迟高；4MB 配合 Worker 并发预取与边缘缓存更快）
 
 CHANNELS = [
     ("public", "公开版", "公开版", "公开分发：玩家首次使用需填写服主提供的客户端密钥"),

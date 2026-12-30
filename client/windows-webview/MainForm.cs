@@ -18,8 +18,8 @@ namespace BedrockAC.Client;
 internal sealed class MainForm : Form
 {
     public const string AppName = "BedrockAC 专用客户端";
-    public const string Version = "2.0.4";
-    public const string ClientVersion = "dedicated/2.0.4-webview";
+    public const string Version = "2.0.5";
+    public const string ClientVersion = "dedicated/2.0.5-webview";
     private const string DeviceClassWin = "ANDROID";
     private const string ScanPolicyWin = "full";
 
@@ -489,7 +489,7 @@ internal sealed class MainForm : Form
         try { cts?.Cancel(); } catch { }
     }
 
-    /// <summary>保护期间周期复扫 Minecraft 进程内存（20 秒一次）：捕获扫描之后才出现的注入 / 改内存行为。</summary>
+    /// <summary>保护期间每 20 秒全量复扫一次本机环境（含内存扫描与自保护），与 jar / Android 客户端统一；有新命中/变化才重新上报。</summary>
     private async Task MemoryRescanLoopAsync(CancellationToken ct)
     {
         while (!ct.IsCancellationRequested && _protecting)
@@ -499,17 +499,30 @@ internal sealed class MainForm : Form
             if (ct.IsCancellationRequested || !_protecting) break;
             try
             {
-                var hits = await Task.Run(() => MemoryScan.Scan());
-                var cur = _scan;
-                if (cur != null && DesktopScanner.MergeMemoryHits(cur, hits))
+                string gamePath = _config.MinecraftPath;
+                var fresh = await Task.Run(() => DesktopScanner.Scan(gamePath));
+                try { SelfGuard.Apply(fresh); } catch { }
+                var prev = _scan;
+                string pk = ScanKey(prev), fk = ScanKey(fresh);
+                _scan = fresh;
+                if (!string.Equals(pk, fk, StringComparison.Ordinal))
                 {
-                    Log("内存复扫发现新命中：score=" + cur.Score + " level=" + cur.Level + " 命中 " + cur.Items.Count + " 项");
+                    Log("环境复扫发现变化：score=" + fresh.Score + " level=" + fresh.Level + " 命中 " + fresh.Items.Count + " 项");
                     SendScan();
                     SendState();
                 }
             }
             catch { }
         }
+    }
+
+    private static string ScanKey(DesktopScanner.ScanResult r)
+    {
+        if (r == null) return "";
+        var sb = new System.Text.StringBuilder();
+        sb.Append(r.Score).Append('|').Append(r.Level);
+        foreach (var it in r.Items) sb.Append('|').Append(it.Rule).Append('=').Append(it.Weight).Append(':').Append(it.Detail);
+        return sb.ToString();
     }
 
     private async Task HeartbeatLoopAsync(CancellationToken ct)
@@ -728,8 +741,10 @@ internal sealed class MainForm : Form
                 string err = JsonStr(body, "error");
                 if (err.Contains("签名") || err.Contains("challenge") || err.Contains("ts"))
                 {
-                    SetStatus("心跳校验失败（401）：" + Abbreviate(err, 42), "error");
-                    Log("心跳失败 401：" + Abbreviate(err, 160));
+                    // 设备密钥失效（换机/被重置/本地凭据损坏）：清除本地密钥，下一轮自动重新注册设备（与 jar / Android 统一）
+                    lock (_sync) { _config.DeviceSecret = ""; _config.Save(); }
+                    SetStatus("心跳校验失败（401）：" + Abbreviate(err, 36) + " · 将自动重新注册设备", "error");
+                    Log("心跳失败 401（设备密钥/签名不符）：已清除本地设备密钥，下一轮自动重新注册：" + Abbreviate(err, 160));
                 }
                 else
                 {

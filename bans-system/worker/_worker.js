@@ -1983,6 +1983,34 @@ async function clientUpdateApk(env, url) {
 }
 
 // ------------------------------------------------------------ 帮助中心客户端下载（dlIndex + dlMeta:<ch>:<id> + 分块 dl:<ch>:<id>:<idx>）
+/**
+ * 读取一个下载分块：优先命中 Cloudflare 边缘 Cache API（按块缓存，首次读 KV 后写入 24h），
+ * 未命中再读 KV。大 JSON/二进制放 KV 的冷读慢，边缘缓存后下载速度明显提升。
+ */
+async function readDlChunk(env, reqUrl, kvKey) {
+  let cache = null;
+  try { if (typeof caches !== "undefined" && caches && caches.default) cache = caches.default; } catch (e) { cache = null; }
+  const cacheKey = new URL("/__dlchunk/" + encodeURIComponent(kvKey), reqUrl.origin).toString();
+  if (cache) {
+    try {
+      const hit = await cache.match(cacheKey);
+      if (hit) {
+        const ab = await hit.arrayBuffer();
+        if (ab && ab.byteLength) return ab;
+      }
+    } catch (e) { }
+  }
+  const buf = await env.BANS.get(kvKey, "arrayBuffer");
+  if (buf && cache) {
+    try {
+      await cache.put(cacheKey, new Response(buf.slice(0), {
+        headers: { "content-type": "application/octet-stream", "cache-control": "public, max-age=86400" },
+      }));
+    } catch (e) { }
+  }
+  return buf;
+}
+
 async function serveClientDownload(env, request, url) {
   const parts = url.pathname.split("/").filter(Boolean);
   if (parts.length !== 3) return json({ ok: false, error: "bad_request" }, 400);
@@ -1998,24 +2026,35 @@ async function serveClientDownload(env, request, url) {
     "content-type": String(meta.contentType || "application/octet-stream"),
     "content-disposition": "attachment; filename=\"download.bin\"; filename*=UTF-8''" + encodeURIComponent(filename),
     "content-length": String(meta.size),
-    "cache-control": "public, max-age=300",
+    "cache-control": "public, max-age=3600",
     "x-content-type-options": "nosniff",
   };
   if (request.method === "HEAD") return new Response(null, { status: 200, headers });
   const chunks = Math.max(1, Number(meta.chunks) || 1);
+  const prefix = "dl:" + channel + ":" + id + ":";
   if (chunks === 1) {
-    const buf = await env.BANS.get("dl:" + channel + ":" + id + ":0", "arrayBuffer");
+    const buf = await readDlChunk(env, url, prefix + "0");
     if (!buf) return json({ ok: false, error: "file_missing" }, 404);
     return new Response(buf, { status: 200, headers });
   }
-  let idx = 0;
-  const prefix = "dl:" + channel + ":" + id + ":";
+  // 多分块：并发预取（隐藏 KV 读延迟）+ 边缘 Cache API 缓存每个分块（第二次下载直接命中边缘缓存）
+  const PREFETCH = 4;
+  const inflight = new Map();
+  const kick = (i) => {
+    if (i < chunks && !inflight.has(i)) {
+      inflight.set(i, readDlChunk(env, url, prefix + i).catch(() => null));
+    }
+  };
+  for (let k = 0; k < Math.min(PREFETCH, chunks); k++) kick(k);
+  let cur = 0;
   const stream = new ReadableStream({
     async pull(controller) {
-      if (idx >= chunks) { controller.close(); return; }
+      if (cur >= chunks) { controller.close(); return; }
+      const i = cur++;
+      kick(i + PREFETCH);
       try {
-        const buf = await env.BANS.get(prefix + idx, "arrayBuffer");
-        idx++;
+        const buf = await inflight.get(i);
+        inflight.delete(i);
         if (!buf) { controller.error(new Error("chunk_missing")); return; }
         controller.enqueue(new Uint8Array(buf));
       } catch (e) { controller.error(e); }

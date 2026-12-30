@@ -50,7 +50,7 @@ import java.util.concurrent.TimeUnit;
 public final class DedicatedClient extends JFrame {
 
     private static final String APP_NAME = "BedrockAC 专用客户端";
-    private static final String VERSION = "1.0.8";
+    private static final String VERSION = "1.0.9";
 
     private static final Color BG = new Color(15, 23, 42);
     private static final Color CARD = new Color(22, 31, 49);
@@ -103,6 +103,7 @@ public final class DedicatedClient extends JFrame {
     private ScheduledExecutorService executor;
     private volatile boolean protecting = false;
     private volatile boolean heartbeatBusy = false;
+    private volatile boolean heartbeatLastOk = false;
     private volatile long lastHeartbeatOk = 0;
     private volatile Report lastReport;
     private volatile boolean closing = false;
@@ -575,8 +576,9 @@ public final class DedicatedClient extends JFrame {
         log("开始保护：玩家=" + name + " 面板=" + host);
         scanNowAsync(false);
         heartbeatBusy = false;
-        executor.execute(this::sendHeartbeat);
-        executor.scheduleWithFixedDelay(this::sendHeartbeat, 300, 300, TimeUnit.SECONDS);
+        heartbeatLastOk = false;
+        // 心跳调度与另外两端统一：成功 5 分钟一次，失败 15 秒后重试；本地环境复扫 20 秒一次
+        executor.schedule(this::heartbeatTick, 0, TimeUnit.SECONDS);
         executor.scheduleWithFixedDelay(this::refreshScanQuiet, 20, 20, TimeUnit.SECONDS);
     }
 
@@ -727,9 +729,20 @@ public final class DedicatedClient extends JFrame {
         } catch (Throwable ignored) { }
     }
 
+    /** 心跳循环：成功 300 秒后再发；失败 15 秒后快速重试（与 Windows / Android 客户端一致）。 */
+    private void heartbeatTick() {
+        if (!protecting) return;
+        try { sendHeartbeat(); } catch (Throwable ignored) { }
+        ScheduledExecutorService ex = executor;
+        if (ex != null && !ex.isShutdown()) {
+            try { ex.schedule(this::heartbeatTick, heartbeatLastOk ? 300 : 15, TimeUnit.SECONDS); } catch (Exception ignored) { }
+        }
+    }
+
     private void sendHeartbeat() {
         if (!protecting || heartbeatBusy) return;
         heartbeatBusy = true;
+        heartbeatLastOk = false;
         try {
             String name = nameField.getText().trim();
             String host = normalizeHost(hostField.getText().trim());
@@ -767,6 +780,7 @@ public final class DedicatedClient extends JFrame {
             int code = res.statusCode();
             if (code == 200 && res.body() != null && res.body().contains("\"ok\":true")) {
                 lastHeartbeatOk = System.currentTimeMillis();
+                heartbeatLastOk = true;
                 String tm = java.time.LocalTime.now().withNano(0).toString();
                 setStatus("连接成功 · 保护中（服务器已确认 " + tm + "）", GREEN);
                 log("连接成功：服务器已确认玩家 " + name + " 的专用客户端在线");
@@ -784,8 +798,11 @@ public final class DedicatedClient extends JFrame {
             } else if (code == 401) {
                 String err = jsonStr(res.body(), "error");
                 if (err.contains("签名") || err.contains("challenge") || err.contains("ts")) {
-                    setStatus("心跳校验失败（401）：" + abbreviate(err, 42), RED);
-                    log("心跳失败 401：" + abbreviate(err, 160));
+                    // 设备密钥失效（换机/被重置/本地凭据损坏）：清除本地密钥，下一轮自动重新注册设备
+                    deviceSecret = "";
+                    saveConfig();
+                    setStatus("心跳校验失败（401）：" + abbreviate(err, 36) + " · 将自动重新注册设备", RED);
+                    log("心跳失败 401（设备密钥/签名不符）：已清除本地设备密钥，下一轮自动重新注册：" + abbreviate(err, 160));
                 } else {
                     setStatus("连接被拒：客户端密钥无效（401）", RED);
                     log("心跳失败 401：客户端密钥与服务器 CLIENT_KEY 不一致，请联系服主");
