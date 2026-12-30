@@ -140,6 +140,10 @@ export default {
     if (path === "/api/patrol/live" && method === "GET") return await patrolLive(env, request, url);
     if (path === "/api/patrol/verdict" && method === "POST") return await patrolVerdict(env, request);
     if (path === "/api/patrol/types" && method === "GET") return await patrolTypes(env, request);
+    if (path === "/api/patrol/review/list" && method === "GET") return await patrolReviewList(env, request);
+    if (path === "/api/patrol/review/video" && method === "POST") return await patrolReviewVideoUpload(env, request);
+    if (path === "/api/patrol/review/video" && method === "GET") return await patrolReviewVideoGet(env, request, url);
+    if (path === "/api/patrol/review/decide" && method === "POST") return await patrolReviewDecide(env, request);
     if (path === "/api/bds/live" && method === "POST") return await bdsLive(env, request);
     if (path === "/api/admin/cheatsigs" && method === "GET") return await adminCheatSigs(env, request);
     if (path === "/api/status") {
@@ -1396,6 +1400,70 @@ const PATROL_ADMIN_TYPES = {
   "客户端环境异常": ["调试器附加", "Java 代理 / 调试参数", "内存映射含注入框架", "私有 RWX / 内存加载模块", "内存命中外挂特征", "隐藏模块 / 代理 DLL", "外挂进程特征码", "桌面调试/修改工具运行中", "设备 root / 模拟器检测"],
   "异常行为": ["其他异常行为", "人工巡查确认异常"],
 };
+const REVIEW_KEY = "patrolReview";
+
+async function patrolReviewList(env, request) {
+  if (!isAdminKeyReq(request, env)) return json({ error: "unauthorized" }, 401);
+  const rv = await loadObjKey(env, REVIEW_KEY);
+  const items = Object.values(rv).map((x) => Object.assign({}, x, { hasVideo: Number(x.videoAt || 0) > 0 }))
+    .sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0)).slice(0, 100);
+  const summary = { pending: items.filter((x) => x.status === "pending").length, upheld: items.filter((x) => x.status === "upheld").length, rejected: items.filter((x) => x.status === "rejected").length };
+  return json({ ok: true, items, summary });
+}
+async function patrolReviewVideoUpload(env, request) {
+  const admin = isAdminKeyReq(request, env);
+  const u = admin ? { user: "管理员", role: "admin" } : await webUserOf(env, request);
+  if (!u) return json({ ok: false, error: "请先登录巡查账号" }, 401);
+  let b = {}; try { b = await request.json(); } catch (e) { return json({ ok: false, error: "请求体非法" }, 400); }
+  const id = String(b.id || "").trim(); if (!/^rv[a-z0-9-]{4,40}$/.test(id)) return json({ ok: false, error: "复核单号非法" }, 400);
+  const b64 = String(b.videoBase64 || "");
+  if (b64.length < 100 || b64.length > 6500000) return json({ ok: false, error: "录像大小需在 ~50KB~4.8MB 之间" }, 400);
+  if (!/^[A-Za-z0-9+/=]+$/.test(b64.slice(0, 200))) return json({ ok: false, error: "录像编码非法" }, 400);
+  const rv = await loadObjKey(env, REVIEW_KEY); const item = rv[id];
+  if (!item) return json({ ok: false, error: "复核单不存在" }, 404);
+  const now = Date.now();
+  await env.BANS.put("pm:" + id, JSON.stringify({ b64, by: u.user, role: u.role, at: now }));
+  item.videoAt = now; item.videoBy = u.user; item.updatedAt = now; rv[id] = item;
+  await saveObjKey(env, REVIEW_KEY, rv);
+  return json({ ok: true, id, videoAt: now, size: b64.length });
+}
+async function patrolReviewVideoGet(env, request, url) {
+  if (!isAdminKeyReq(request, env)) return json({ error: "unauthorized" }, 401);
+  const id = String(url.searchParams.get("id") || "").trim();
+  if (!/^rv[a-z0-9-]{4,40}$/.test(id)) return json({ ok: false, error: "复核单号非法" }, 400);
+  const raw = await env.BANS.get("pm:" + id, "json");
+  if (!raw || !raw.b64) return json({ ok: false, error: "该复核单还没有巡查 MP4 录像" }, 404);
+  return json({ ok: true, id, b64: raw.b64, at: raw.at, by: raw.by });
+}
+async function patrolReviewDecide(env, request) {
+  if (!isAdminKeyReq(request, env)) return json({ error: "unauthorized" }, 401);
+  let b = {}; try { b = await request.json(); } catch (e) { return json({ ok: false, error: "请求体非法" }, 400); }
+  const id = String(b.id || "").trim(), action = String(b.action || "").trim();
+  if (!/^rv[a-z0-9-]{4,40}$/.test(id)) return json({ ok: false, error: "复核单号非法" }, 400);
+  if (action !== "uphold" && action !== "reject") return json({ ok: false, error: "action 非法" }, 400);
+  const rv = await loadObjKey(env, REVIEW_KEY); const item = rv[id];
+  if (!item) return json({ ok: false, error: "复核单不存在" }, 404);
+  if (item.status !== "pending") return json({ ok: false, error: "该复核单已处理" }, 400);
+  if (!Number(item.videoAt || 0)) return json({ ok: false, error: "请先完成巡查并上传巡查 MP4，管理员观看后再判定" }, 400);
+  if (b.watched !== true) return json({ ok: false, error: "需确认已观看巡查 MP4" }, 400);
+  const now = Date.now(); let banId = "";
+  if (action === "uphold") {
+    try {
+      const types = Object.keys(item.catWeights || {});
+      const details = Object.keys(item.detailWeights || {});
+      const why = "巡查复核成立：" + (types.join("/") || "异常行为") + (details.length ? "（" + details.slice(0, 3).join("、") + "）" : "") + (b.note ? " · " + String(b.note).slice(0, 80) : "");
+      const cRes = await createBan(env, { name: item.player, reason: why, durationMinutes: 0, by: "巡查复核" }, "巡查复核");
+      try { const cj = await cRes.json(); banId = String((cj && cj.id) || ""); } catch (eId) { }
+    } catch (eBan) { }
+    item.status = "upheld"; item.banId = banId;
+  } else {
+    item.status = "rejected";
+  }
+  item.decidedAt = now; item.decidedBy = "管理员"; item.note = String(b.note || "").slice(0, 120);
+  rv[id] = item; await saveObjKey(env, REVIEW_KEY, rv);
+  return json({ ok: true, id, status: item.status, banId: banId || undefined });
+}
+
 async function patrolTypes(env, request) {
   const admin = isAdminKeyReq(request, env);
   const u = admin ? { user: "管理员", role: "admin" } : await webUserOf(env, request);
@@ -1412,6 +1480,7 @@ async function patrolVerdict(env, request) {
   let b = {}; try { b = await request.json(); } catch (e) { return json({ ok: false, error: "请求体非法" }, 400); }
   const name = String(b.player || "").trim(), v = String(b.verdict || "");
   if (!name || (v !== "cheat" && v !== "clean")) return json({ ok: false, error: "参数非法" }, 400);
+  const now = Date.now();
   const pat = await loadObjKey(env, PATROL_KEY); const k = name.toLowerCase();
   let e = pat[k];
   if (!e) e = await patrolUpsert(env, name, u.role, u.user, "");
@@ -1442,13 +1511,47 @@ async function patrolVerdict(env, request) {
     }
   }
   e.recentVerdicts = Array.isArray(e.recentVerdicts) ? e.recentVerdicts : [];
-  const rec = { by: u.user, role: u.role, verdict: v, at: Date.now() };
+  const rec = { by: u.user, role: u.role, verdict: v, at: now };
   if (v === "cheat") { rec.cat = cat; if (detail) rec.detail = detail; }
   e.recentVerdicts.push(rec);
   e.recentVerdicts = e.recentVerdicts.slice(-30);
   e.updatedAt = Date.now(); pat[k] = e;
   await saveObjKey(env, PATROL_KEY, pat);
-  return json({ ok: true, verdicts: e.verdicts, weight: w, type: cat || undefined, detail: u.role === "admin" && detail ? detail : undefined });
+
+  let reviewId = "", kicked = false;
+  if (v === "cheat") {
+    // ① 判违规 → 立即进入巡查复核列表（管理员看巡查 MP4 后判是否成立）
+    try {
+      const rv = await loadObjKey(env, REVIEW_KEY);
+      let item = Object.values(rv).find((x) => x && x.playerLower === k && x.status === "pending");
+      if (!item) {
+        const rid = "rv" + now.toString(36) + "-" + Math.random().toString(36).slice(2, 6);
+        item = { id: rid, player: name, playerLower: k, createdAt: now, updatedAt: now, status: "pending", catWeights: {}, detailWeights: {}, verdicts: [], videoAt: 0, videoBy: "", decidedAt: 0, decidedBy: "", note: "", banId: "" };
+        rv[rid] = item;
+      }
+      reviewId = item.id;
+      const catKey = cat || "异常行为";
+      item.catWeights[catKey] = Math.min(999, (Number(item.catWeights[catKey]) || 0) + w);
+      if (detail) item.detailWeights[detail] = Math.min(999, (Number(item.detailWeights[detail]) || 0) + w);
+      item.verdicts.push({ by: u.user, role: u.role, cat: catKey, detail: detail || "", at: now, weight: w });
+      item.verdicts = item.verdicts.slice(-20);
+      item.updatedAt = now;
+      const rkeys = Object.keys(rv);
+      if (rkeys.length > 200) { rkeys.sort((a, b) => Number(rv[a].updatedAt || 0) - Number(rv[b].updatedAt || 0)); for (const kk of rkeys.slice(0, rkeys.length -200)) delete rv[kk]; }
+      await saveObjKey(env, REVIEW_KEY, rv);
+    } catch (eRv) { }
+    // ② 判违规 → 立即实时踢出（去重：同玩家已有未执行的 kick 命令则不重复入队）
+    try {
+      const cmds = await loadCmds(env);
+      const dup = cmds.some((c) => c && !c.done && c.type === "kick" && String(c.player || "").toLowerCase() === k);
+      if (!dup) {
+        const cid = "c" + now.toString(36) + "-" + Math.random().toString(36).slice(2, 6);
+        await putCommand(env, { id: cid, type: "kick", player: name, reason: "巡查判定违规（待复核）", minutes: 0, createdAt: now, done: false, doneAt: 0, by: u.user });
+        kicked = true;
+      }
+    } catch (eKick) { }
+  }
+  return json({ ok: true, verdicts: e.verdicts, weight: w, type: cat || undefined, detail: u.role === "admin" && detail ? detail : undefined, reviewId: reviewId || undefined, kicked });
 }
 async function bdsLive(env, request) {
   if (!safeEq(request.headers.get("x-api-key") || "", env.BDS_KEY || "")) return json({ error: "unauthorized" }, 401);

@@ -3726,6 +3726,8 @@ try { PT_TOKEN = localStorage.getItem('bb_pt_token') || ''; } catch (e) { }
 let PT_ME = null;
 let PT_LIVE = { player: '', timer: null };
 let PT_TYPES = [];
+let PT_REC = { player: '', frames: [] };
+let PT_RV = { id: '', item: null, videoOk: false };
 
 function ptHeaders(extra) {
   const h = Object.assign({ 'Content-Type': 'application/json' }, extra || {});
@@ -3873,6 +3875,7 @@ async function loadPatrol() {
     }
     const items = j.items || [];
     if (empty) { empty.style.display = items.length ? 'none' : ''; empty.textContent = '暂无巡查对象'; }
+    if (AKEY) { try { loadPatrolReviews(); } catch (eR2) { } }
     for (const e of items) {
       const tr = document.createElement('tr');
       const tdN = document.createElement('td'); tdN.textContent = e.name || ''; tr.appendChild(tdN);
@@ -3917,10 +3920,29 @@ async function ptVerdict(name, verdict, typeVal) {
       if (AKEY && t.detail) body.detail = t.detail;
     }
     const j = await ptApi('/api/patrol/verdict', { method: 'POST', body: JSON.stringify(body) });
-    const tip = (verdict === 'cheat' ? ('判违规（' + (j.type || '') + (j.detail ? ' · ' + j.detail : '') + '）') : '判无违规') + ' 已记录，权重 +' + (j.weight || 1);
+    let tip = (verdict === 'cheat' ? ('判违规（' + (j.type || '') + (j.detail ? ' · ' + j.detail : '') + '）') : '判无违规') + ' 已记录，权重 +' + (j.weight || 1);
+    if (verdict === 'cheat') {
+      if (j.kicked) tip += ' · 已实时踢出该玩家';
+      if (j.reviewId) tip += ' · 已送入复核列表';
+      const lv0 = $('ptLiveVerdictMsg'); if (lv0 && PT_LIVE.player === name) lv0.textContent = tip + '，正在生成巡查 MP4…';
+      if (j.reviewId) {
+        let uploaded = false;
+        try {
+          if (PT_REC.player && PT_REC.player.toLowerCase() === String(name).toLowerCase() && PT_REC.frames.length >= 2) {
+            const blob = await encodePatrolMp4(PT_REC.frames, name);
+            if (blob.size <= 4800000) {
+              const b64 = await ptBlobToBase64(blob);
+              await ptApi('/api/patrol/review/video', { method: 'POST', body: JSON.stringify({ id: j.reviewId, videoBase64: b64 }) });
+              uploaded = true; tip += ' · 巡查 MP4 已上传（' + Math.round(blob.size / 1024) + 'KB）';
+            } else tip += ' · 巡查 MP4 过大未上传（' + Math.round(blob.size / 1024) + 'KB）';
+          } else tip += ' · 本次未在巡查画面中观看，未生成 MP4';
+        } catch (eVid) { tip += ' · 巡查 MP4 生成/上传失败：' + eVid.message; }
+      }
+    }
     const lv = $('ptLiveVerdictMsg'); if (lv && PT_LIVE.player === name) lv.textContent = tip;
     alert(tip);
     loadPatrol();
+    if (AKEY) loadPatrolReviews();
   } catch (e) { alert(e.message); }
 }
 function ptStartLive(name) {
@@ -3928,6 +3950,7 @@ function ptStartLive(name) {
   PT_LIVE.player = name;
   $('ptLiveCard').classList.remove('hide');
   $('ptLiveTitle').textContent = '第一视角实时巡查 · ' + name;
+  PT_REC = { player: name, frames: [] };
   if (!PT_TYPES.length) ptLoadTypes(); else ptFillTypeSelect($('ptLiveType'), '');
   if ($('ptLiveVerdictMsg')) $('ptLiveVerdictMsg').textContent = '';
   $('ptLiveStatus').textContent = '正在请求实时画面…（需要目标在线，且服务器已加载新版巡查脚本）';
@@ -3953,30 +3976,31 @@ async function ptPollLive() {
     return;
   }
   $('ptLiveStatus').textContent = '实时画面 · ' + PT_LIVE.player + ' · ' + new Date().toLocaleTimeString('zh-CN', { hour12: false }) + ' · 数据 ' + (j.fresh ? '实时' : '延迟');
+  try {
+    if (PT_REC.player && PT_REC.player.toLowerCase() === String(PT_LIVE.player).toLowerCase()) {
+      const p = j.player;
+      PT_REC.frames.push({ t: Date.now(), x: Number(p.x) || 0, y: Number(p.y) || 0, z: Number(p.z) || 0, yaw: Number(p.yaw) || 0, pitch: Number(p.pitch) || 0, g: !!p.g });
+      if (PT_REC.frames.length > 600) PT_REC.frames.shift();
+    }
+  } catch (eRec) { }
   ptDrawFirstPerson(j.player);
 }
-function ptDrawFirstPerson(p) {
-  const cv = $('ptCanvas'); if (!cv || !cv.getContext) return;
-  const c = cv.getContext('2d'), W = cv.width, H = cv.height;
+function ptDrawFP(c, W, H, p) {
   const yaw = (Number(p.yaw) || 0) * Math.PI / 180, pitch = (Number(p.pitch) || 0) * Math.PI / 180;
   const horizon = H * 0.5 + Math.tan(Math.max(-1.2, Math.min(1.2, pitch))) * H * 0.55;
-  // 天空
   const sky = c.createLinearGradient(0, 0, 0, Math.max(0, horizon));
   sky.addColorStop(0, '#4a90d9'); sky.addColorStop(1, '#bfe3ff');
   c.fillStyle = sky; c.fillRect(0, 0, W, Math.max(0, horizon));
-  // 地面
   const gnd = c.createLinearGradient(0, Math.max(0, horizon), 0, H);
   gnd.addColorStop(0, '#6aa84f'); gnd.addColorStop(1, '#2f5d24');
   c.fillStyle = gnd; c.fillRect(0, Math.max(0, horizon), W, H - Math.max(0, horizon));
-  // 地平线
   c.strokeStyle = 'rgba(255,255,255,.35)'; c.lineWidth = 1;
   c.beginPath(); c.moveTo(0, horizon); c.lineTo(W, horizon); c.stroke();
-  // 地面透视格（随 yaw 转动）
   c.save(); c.beginPath(); c.rect(0, horizon, W, H - horizon); c.clip();
   c.strokeStyle = 'rgba(0,0,0,.18)';
   const off = ((yaw / (Math.PI / 2)) % 1 + 1) % 1;
-  for (let i = -6; i <= 6; i++) {
-    const t = i + off, x0 = W / 2 + t * (W / 8), x1 = W / 2 + t * (W / 0.9);
+  for (let k = -6; k <= 6; k++) {
+    const tt = k + off, x0 = W / 2 + tt * (W / 8), x1 = W / 2 + tt * (W / 0.9);
     c.beginPath(); c.moveTo(W / 2 + (x0 - W / 2) * 0.12, horizon); c.lineTo(x1, H); c.stroke();
   }
   for (let k = 1; k <= 7; k++) {
@@ -3984,15 +4008,12 @@ function ptDrawFirstPerson(p) {
     c.beginPath(); c.moveTo(0, yy); c.lineTo(W, yy); c.stroke();
   }
   c.restore();
-  // 准星
   c.strokeStyle = 'rgba(255,255,255,.9)'; c.lineWidth = 2;
   c.beginPath(); c.moveTo(W / 2 - 12, H / 2); c.lineTo(W / 2 + 12, H / 2); c.moveTo(W / 2, H / 2 - 12); c.lineTo(W / 2, H / 2 + 12); c.stroke();
-  // 罗盘条
   c.fillStyle = 'rgba(0,0,0,.45)'; c.fillRect(W / 2 - 190, 14, 380, 26);
   c.fillStyle = '#fff'; c.font = '14px Consolas, "JetBrains Mono", monospace'; c.textAlign = 'center';
   const deg = ((Math.round((Number(p.yaw) || 0)) % 360) + 360) % 360;
   c.fillText('yaw ' + deg.toFixed(0) + '° · pitch ' + (Number(p.pitch) || 0).toFixed(1) + '°', W / 2, 32);
-  // 数据 HUD
   const lines = [
     '玩家: ' + p.n,
     'XYZ: ' + Number(p.x).toFixed(2) + ' / ' + Number(p.y).toFixed(2) + ' / ' + Number(p.z).toFixed(2),
@@ -4002,8 +4023,150 @@ function ptDrawFirstPerson(p) {
   c.textAlign = 'left'; c.font = '15px Consolas, "JetBrains Mono", monospace';
   c.fillStyle = 'rgba(0,0,0,.45)'; c.fillRect(16, H - 16 - lines.length * 22, 360, lines.length * 22 + 8);
   c.fillStyle = '#e2e8f0';
-  lines.forEach((t, i) => c.fillText(t, 24, H - 16 - (lines.length - 1 - i) * 22 - 4));
+  lines.forEach((t, i2) => c.fillText(t, 24, H - 16 - (lines.length - 1 - i2) * 22 - 4));
 }
+function ptDrawFirstPerson(p) {
+  const cv = $('ptCanvas'); if (!cv || !cv.getContext) return;
+  ptDrawFP(cv.getContext('2d'), cv.width, cv.height, p);
+}
+function ptLerpFrame(frames, t) {
+  if (!frames.length) return null;
+  if (t <= frames[0].t) return frames[0];
+  if (t >= frames[frames.length - 1].t) return frames[frames.length - 1];
+  let lo = 0, hi = frames.length - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (frames[mid].t <= t) lo = mid; else hi = mid; }
+  const A = frames[lo], B = frames[hi], k = (t - A.t) / Math.max(1, B.t - A.t);
+  return { x: A.x + (B.x - A.x) * k, y: A.y + (B.y - A.y) * k, z: A.z + (B.z - A.z) * k, yaw: A.yaw + (B.yaw - A.yaw) * k, pitch: A.pitch + (B.pitch - A.pitch) * k, g: k < 0.5 ? A.g : B.g };
+}
+async function encodePatrolMp4(frames, player) {
+  frames = (frames || []).filter((f) => f && Number.isFinite(Number(f.t)));
+  if (frames.length < 2) throw new Error('录像帧不足，无法生成 MP4');
+  const hasWebCodecs = typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined' && typeof window.Mp4Muxer !== 'undefined' && window.Mp4Muxer && typeof Mp4Muxer.Muxer === 'function' && typeof Mp4Muxer.ArrayBufferTarget === 'function';
+  if (!hasWebCodecs) throw new Error('当前浏览器不支持 WebCodecs / mp4-muxer，无法生成巡查 MP4');
+  const FPS = 12, rw = 640, rh = 360;
+  const span = Math.max(1000, Math.min(60000, frames[frames.length - 1].t - frames[0].t));
+  const count = Math.max(2, Math.min(720, Math.round(span / 1000 * FPS)));
+  const rc = document.createElement('canvas'); rc.width = rw; rc.height = rh;
+  const rx = rc.getContext('2d');
+  const codecs = ['avc1.42001f', 'avc1.42E01E', 'avc1.4D401F'];
+  let cfg = null;
+  for (const c of codecs) {
+    try {
+      const sup = await VideoEncoder.isConfigSupported({ codec: c, width: rw, height: rh, bitrate: 380000, framerate: FPS });
+      if (sup && sup.supported) { cfg = { codec: c, width: rw, height: rh, bitrate: 380000, framerate: FPS }; break; }
+    } catch (e) { }
+  }
+  if (!cfg) throw new Error('当前浏览器没有可用的 H.264 编码器');
+  const muxer = new Mp4Muxer.Muxer({ target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: 'avc', width: rw, height: rh, frameRate: FPS }, fastStart: 'in-memory' });
+  let encErr = null;
+  const encoder = new VideoEncoder({ output: function (chunk, meta) { try { muxer.addVideoChunk(chunk, meta); } catch (eM) { } }, error: function (e) { encErr = e; } });
+  encoder.configure(cfg);
+  const frameUs = Math.round(1000000 / FPS);
+  try {
+    for (let i = 0; i < count; i++) {
+      if (encErr) throw encErr;
+      const t = frames[0].t + (i / (count - 1)) * (frames[frames.length - 1].t - frames[0].t);
+      const p = ptLerpFrame(frames, t) || {};
+      ptDrawFP(rx, rw, rh, Object.assign({ n: player }, p));
+      const vf = new VideoFrame(rc, { timestamp: i * frameUs, duration: frameUs });
+      encoder.encode(vf, { keyFrame: i % (FPS * 2) === 0 });
+      vf.close();
+      while (encoder.encodeQueueSize > 4) await new Promise((r) => setTimeout(r, 4));
+      if (i % 6 === 0) await new Promise((r) => setTimeout(r, 0));
+    }
+    await encoder.flush();
+    if (encErr) throw encErr;
+    try { encoder.close(); } catch (eC) { }
+    muxer.finalize();
+    const buf = muxer.target.buffer;
+    if (!buf || !buf.byteLength) throw new Error('MP4 封装结果为空');
+    return new Blob([buf], { type: 'video/mp4' });
+  } catch (e) {
+    try { if (encoder.state !== 'closed') encoder.close(); } catch (eC2) { }
+    throw e;
+  }
+}
+function ptBlobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => { const s = String(fr.result || ''); const i = s.indexOf(','); resolve(i >= 0 ? s.slice(i + 1) : s); };
+    fr.onerror = () => reject(new Error('读取视频失败'));
+    fr.readAsDataURL(blob);
+  });
+}
+async function loadPatrolReviews() {
+  const tb = $('ptReviewRows'); if (!tb) return;
+  if (!AKEY) return;
+  const empty = $('ptReviewEmpty');
+  try {
+    const res = await ptFetch('/api/patrol/review/list', { headers: ptHeaders() });
+    const j = res.j || {};
+    if (!res.r.ok || j.ok === false) { if (empty) { empty.style.display = ''; empty.textContent = '加载失败：' + (j.error || res.r.status); } return; }
+    const items = j.items || [];
+    tb.innerHTML = '';
+    if (empty) { empty.style.display = items.length ? 'none' : ''; empty.textContent = '暂无巡查复核单'; }
+    items.forEach((it) => {
+      const tr = document.createElement('tr');
+      const td1 = document.createElement('td'); td1.className = 'nowrap'; td1.textContent = new Date(it.createdAt || it.updatedAt || 0).toLocaleString('zh-CN', { hour12: false }); tr.appendChild(td1);
+      const td2 = document.createElement('td'); td2.textContent = it.player || ''; tr.appendChild(td2);
+      const td3 = document.createElement('td'); td3.className = 'ap-text';
+      const cats = Object.keys(it.catWeights || {}).map((c) => c + ' ' + it.catWeights[c]);
+      const dets = Object.keys(it.detailWeights || {}).map((d) => d + ' ' + it.detailWeights[d]);
+      td3.textContent = '违规类型: ' + (cats.join(' / ') || '—') + '\n细节: ' + (dets.join(' / ') || '—');
+      td3.style.whiteSpace = 'pre-wrap'; tr.appendChild(td3);
+      const td4 = document.createElement('td'); td4.className = 'nowrap';
+      const st = it.status === 'upheld' ? '成立' : (it.status === 'rejected' ? '不成立' : '待复核');
+      td4.textContent = st + ' · ' + (it.hasVideo ? '有 MP4' : '无 MP4'); tr.appendChild(td4);
+      const td5 = document.createElement('td'); td5.className = 'nowrap';
+      const bView = document.createElement('button'); bView.className = 'btn btn-primary appeal-btn'; bView.textContent = '观看巡查 MP4 并判定'; bView.style.margin = '0 4px 4px 0';
+      bView.onclick = () => openPatrolReview(it);
+      td5.appendChild(bView);
+      tr.appendChild(td5);
+      tb.appendChild(tr);
+    });
+  } catch (e) { if (empty) { empty.style.display = ''; empty.textContent = '加载失败：' + e.message; } }
+}
+async function openPatrolReview(it) {
+  PT_RV = { id: it.id, item: it, videoOk: false };
+  $('ptRvTitle').textContent = '巡查复核 · ' + (it.player || '');
+  $('ptRvInfo').textContent = '复核单 ' + it.id + ' · 违规类型: ' + Object.keys(it.catWeights || {}).map((c) => c + ' ' + it.catWeights[c]).join(' / ') + ' · 细节: ' + Object.keys(it.detailWeights || {}).map((d) => d + ' ' + it.detailWeights[d]).join(' / ') + ' · 状态: ' + it.status;
+  $('ptRvMsg').textContent = '';
+  $('ptRvWatched').checked = false;
+  $('ptRvUphold').disabled = true; $('ptRvReject').disabled = true;
+  const v = $('ptRvVideo');
+  try { v.removeAttribute('src'); v.load(); } catch (e) { }
+  $('ptReviewModal').classList.remove('hide');
+  try {
+    const res = await ptFetch('/api/patrol/review/video?id=' + encodeURIComponent(it.id), { headers: ptHeaders() });
+    const j = res.j || {};
+    if (!res.r.ok || j.ok === false || !j.b64) { $('ptRvMsg').textContent = '该复核单暂无巡查 MP4 录像：' + (j.error || ''); return; }
+    const bin = atob(j.b64); const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    const blob = new Blob([arr], { type: 'video/mp4' });
+    v.src = URL.createObjectURL(blob);
+    PT_RV.videoOk = true;
+    $('ptRvMsg').textContent = '已加载巡查 MP4（' + Math.round(blob.size / 1024) + 'KB）。请完整观看后再勾选下方确认。';
+    ptSyncReviewButtons();
+  } catch (e) { $('ptRvMsg').textContent = '加载巡查 MP4 失败：' + e.message; }
+}
+function ptSyncReviewButtons() {
+  const ready = PT_RV.videoOk && $('ptRvWatched').checked && PT_RV.item && PT_RV.item.status === 'pending';
+  $('ptRvUphold').disabled = !ready; $('ptRvReject').disabled = !ready;
+}
+async function decidePatrolReview(action) {
+  if (!PT_RV.id) return;
+  if (!$('ptRvWatched').checked) { $('ptRvMsg').textContent = '请先观看巡查 MP4 并勾选确认'; return; }
+  if (!confirm(action === 'uphold' ? '确认复核成立 → 永久封禁该玩家？' : '确认复核不成立 → 驳回该复核单？')) return;
+  try {
+    const j = await ptApi('/api/patrol/review/decide', { method: 'POST', body: JSON.stringify({ id: PT_RV.id, action: action, watched: true }) });
+    $('ptRvMsg').textContent = action === 'uphold' ? ('复核成立，已封禁' + (j.banId ? '（记录 ' + j.banId + '）' : '')) : '复核已驳回（不成立）';
+    $('ptReviewModal').classList.add('hide');
+    loadPatrolReviews();
+    loadPatrol();
+    if (typeof loadList === 'function') loadList();
+  } catch (e) { $('ptRvMsg').textContent = e.message; }
+}
+
 if ($('ptLoginBtn')) {
   $('ptLoginBtn').onclick = () => ptLogin(false);
   $('ptRegBtn').onclick = () => ptLogin(true);
@@ -4013,6 +4176,11 @@ if ($('ptLoginBtn')) {
   $('ptLiveStop').onclick = ptStopLive;
   if ($('ptLiveCheat')) $('ptLiveCheat').onclick = () => { if (PT_LIVE.player) ptVerdict(PT_LIVE.player, 'cheat', $('ptLiveType').value); };
   if ($('ptLiveClean')) $('ptLiveClean').onclick = () => { if (PT_LIVE.player) ptVerdict(PT_LIVE.player, 'clean', ''); };
+  if ($('ptReviewRefresh')) $('ptReviewRefresh').onclick = () => loadPatrolReviews();
+  if ($('ptRvClose')) $('ptRvClose').onclick = () => $('ptReviewModal').classList.add('hide');
+  if ($('ptRvWatched')) $('ptRvWatched').onchange = () => { if (PT_RV.videoOk) ptSyncReviewButtons(); };
+  if ($('ptRvUphold')) $('ptRvUphold').onclick = () => decidePatrolReview('uphold');
+  if ($('ptRvReject')) $('ptRvReject').onclick = () => decidePatrolReview('reject');
 }
 
 setAdminUi();
