@@ -47,6 +47,7 @@ internal static class Program
                 rules = scan.Items.Select(h => new { rule = h.Rule, weight = h.Weight, detail = h.Detail }).ToArray(),
                 memorySelfTest = DesktopScanner.SignatureSelfTest(),
                 machineCode = MachineId.Code(),
+                deviceSecretLoaded = !string.IsNullOrWhiteSpace(cfg.DeviceSecret),
                 configPath,
             };
             var opts = new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, WriteIndented = true };

@@ -25,9 +25,19 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORK = ROOT / "build" / "构建文件"
 PKG = ROOT / "build" / "安装包"
-EXE = WORK / "BedrockAC-Client-win-x64" / "BedrockAC-Client.exe"
+EXE = WORK / "BedrockAC-Client-win-x64-build" / "BedrockAC-Client.exe"
 ZIP = PKG / "公开版" / "BedrockAC-公开版-Windows便携版.zip"
 HTML = ROOT / "client" / "windows-webview" / "wwwroot" / "index.html"
+
+
+def expected_versions():
+    """从客户端源码读版本号（单一真相源，别在测试里手抄版本）。"""
+    src = (ROOT / "client" / "windows-webview" / "MainForm.cs").read_text(encoding="utf-8")
+    m1 = re.search(r'public const string Version = "([^"]+)"', src)
+    m2 = re.search(r'public const string ClientVersion = "([^"]+)"', src)
+    if not m1 or not m2:
+        fail("MainForm.cs 里找不到 Version / ClientVersion")
+    return m1.group(1), m2.group(1)
 
 
 def fail(msg):
@@ -53,19 +63,24 @@ def run_selftest(tmp):
     out = tmp / "selftest.json"
     cfg = tmp / "client.properties"
     cfg.write_text("name=Tester\nhost=http://127.0.0.1:9\nclientKey=k\nminecraftPath=\nheartbeatSeconds=300\n", encoding="utf-8")
-    r = subprocess.run([str(EXE), "--selftest", str(out), "--config", str(cfg)], timeout=40)
+    # 隔离设备凭据备份：这次测试的配置没有设备密钥，绝不能误读用户真实的 identity.dat
+    r = subprocess.run([str(EXE), "--selftest", str(out), "--config", str(cfg)], timeout=40,
+                       env=dict(os.environ, BEDROCKAC_IDENTITY_BACKUP=str(tmp / "no_backup.dat")))
     if r.returncode != 0 or not out.is_file():
         fail(f"--selftest 退出码 {r.returncode}，输出文件存在={out.is_file()}")
     j = json.loads(out.read_text(encoding="utf-8"))
     for k in ("ok", "version", "clientVersion", "platform", "score", "level", "rules"):
         if k not in j:
             fail(f"selftest JSON 缺字段 {k}")
-    if not j["ok"] or j["platform"] != "Windows" or j["version"] != "2.0.0":
-        fail(f"selftest 内容异常: {j}")
+    exp_ver, exp_cver = expected_versions()
+    if not j["ok"] or j["platform"] != "Windows" or j["version"] != exp_ver or j.get("clientVersion") != exp_cver:
+        fail(f"selftest 版本/平台异常（期望 {exp_ver} / {exp_cver}）: {j}")
     if j["level"] not in ("clean", "notice", "review", "block"):
         fail(f"level 非法: {j['level']}")
     if j.get("memorySelfTest") is not True:
         fail("内存特征引擎自检失败（memorySelfTest != true）")
+    if j.get("deviceSecretLoaded") is not False:
+        fail("无设备密钥的配置不应加载出 deviceSecret（测试环境隔离失效）")
     mc = str(j.get("machineCode") or "")
     if not re.fullmatch(r"[0-9A-F]{32}", mc):
         fail(f"machineCode 不是 32 位大写 hex: {mc!r}")
@@ -155,7 +170,8 @@ def run_e2e(tmp, expect_scan_score, client_key):
     cfg = tmp / "e2e.properties"
     # 预置 host 指向假面板；密钥/玩家名故意留空，由页面脚本填入，验证页面读值链路
     cfg.write_text(f"name=\nhost=http://127.0.0.1:{port}\nclientKey=\nminecraftPath=\nheartbeatSeconds=300\n", encoding="utf-8")
-    env = dict(os.environ, BEDROCKAC_WEBVIEW_ARGS="--no-sandbox --disable-gpu")
+    ident = tmp / "identity.dat"
+    env = dict(os.environ, BEDROCKAC_WEBVIEW_ARGS="--no-sandbox --disable-gpu", BEDROCKAC_IDENTITY_BACKUP=str(ident))
     p = subprocess.Popen([str(EXE), "--uitest", str(out), "--e2e", "--config", str(cfg)], env=env)
     try:
         p.wait(timeout=35)
@@ -190,8 +206,9 @@ def run_e2e(tmp, expect_scan_score, client_key):
         fail(f"心跳头/体不对: {h}")
     if not re.fullmatch(r"[0-9A-F]{32}", str(h["body"].get("machineCode") or "")):
         fail(f"心跳体缺合法 machineCode: {h['body']}")
-    if not str(h["body"].get("version", "")).startswith("dedicated/2.0.0"):
-        fail(f"心跳 version 不对: {h['body']}")
+    exp_ver, exp_cver = expected_versions()
+    if h["body"].get("version") != exp_cver:
+        fail(f"心跳 version 不对（期望 {exp_cver}）: {h['body']}")
     enr = [x for x in hits if x["path"].endswith("/api/client/enroll")]
     chs = [x for x in hits if x["path"].endswith("/api/client/challenge")]
     if len(enr) < 1 or len(chs) < 1:
@@ -207,6 +224,24 @@ def run_e2e(tmp, expect_scan_score, client_key):
         fail("enroll 与 heartbeat 的 machineCode 不一致")
     if not (isinstance(h["body"].get("rules"), list)):
         fail("心跳缺 rules 数组")
+    # 设备凭据备份：enroll 成功后写出封存备份（安装目录之外），配置丢设备密钥时能恢复
+    if not ident.is_file():
+        fail("e2e 注册成功后未写出设备凭据备份 identity.dat")
+    ident_txt = ident.read_text(encoding="utf-8").strip()
+    real_sec = secrets.get("testplayer", "")
+    if not ident_txt.startswith("v1:") or (real_sec and real_sec in ident_txt):
+        fail("设备凭据备份不是机器码封存格式，或泄露了明文 deviceSecret")
+    cfg_restore = tmp / "restore.properties"
+    cfg_restore.write_text("name=TestPlayer\nhost=http://127.0.0.1:9\nclientKey=k\nminecraftPath=\nheartbeatSeconds=300\n", encoding="utf-8")
+    out2 = tmp / "restore.json"
+    r2 = subprocess.run([str(EXE), "--selftest", str(out2), "--config", str(cfg_restore)], timeout=40,
+                        env=dict(os.environ, BEDROCKAC_IDENTITY_BACKUP=str(ident)))
+    if r2.returncode != 0 or not out2.is_file():
+        fail("恢复场景 selftest 失败")
+    j2 = json.loads(out2.read_text(encoding="utf-8"))
+    if j2.get("deviceSecretLoaded") is not True:
+        fail("配置无 deviceSecretEnc 时，未能从安装目录外的 identity.dat 恢复设备凭据")
+    print("IDENTITY OK: enroll 后写出封存备份 identity.dat，配置丢密钥时可恢复设备凭据")
     print(f"E2E OK: 页面点击→心跳({h['path']})→「{res['statusConnected']}」→弹窗玩家 {res['modalName']}→停止回退")
     print(f"        心跳体: name={h['body']['name']} platform={h['body']['platform']} version={h['body']['version']} machineCode={h['body'].get('machineCode','')[:4]}… score={h['body']['score']} level={h['body']['level']} rules={h['body']['rules']}")
     # 未设置这个变量时走默认沙箱；在真实桌面里由用户双击运行，见 README/使用说明
@@ -223,14 +258,50 @@ def check_zip(client_key):
                 fail(f"zip 缺 {n}")
         props = z.read("BedrockAC-Client-win/client.properties").decode("utf-8")
         lines = [ln.strip() for ln in props.splitlines()]
-        if client_key and ("clientKey=" + client_key) not in lines:
-            fail("zip 内 client.properties 的 clientKey 与 keys.local.json 不一致")
+        # 公开版是脱敏包：配置必须是占位值，绝不能把真实 CLIENT_KEY / 服务器地址打进去
+        if "clientKey=YOUR_CLIENT_KEY_FROM_SERVER_OWNER" not in lines or "host=bans.example.com" not in lines:
+            fail(f"公开版 zip 的 client.properties 脱敏占位不对: {lines}")
+        if client_key and ("clientKey=" + client_key) in lines:
+            fail("公开版 zip 泄露了真实 CLIENT_KEY")
         if "name=" not in lines:
             fail("client.properties 不应预填 name")
         extra_xml = [n for n in names if n.endswith(".xml")]
         if extra_xml:
             fail(f"zip 混入无用 xml: {extra_xml[:3]}")
     print(f"ZIP OK: {ZIP.name} ({ZIP.stat().st_size} bytes, {len(names)} entries, clientKey={'匹配' if client_key else '未提供 keys.local.json'})")
+
+
+def check_installer_preserve(tmp):
+    """覆盖安装必须保留已有 client.properties（玩家名/服务器/密钥/设备凭据），且安装包内的客户端就是当前版本。"""
+    inst = PKG / "公开版" / "BedrockAC-公开版-Windows安装包.exe"
+    if not inst.is_file():
+        fail(f"缺安装程序 {inst}：先运行 tools/build_windows_installer.py")
+    d = tmp / "overwrite_install"
+    d.mkdir(parents=True, exist_ok=True)
+    keep = ("#BedrockAC dedicated client config\r\nname=KeepMe\r\nhost=https://keep.example\r\n"
+            "clientKey=KEEPKEY\r\nminecraftPath=\r\nheartbeatSeconds=300\r\n")
+    (d / "client.properties").write_bytes(keep.encode("utf-8"))
+    r = subprocess.run([str(inst), "--silent", "--dir", str(d), "--no-shortcuts"], timeout=120)
+    if r.returncode != 0 or not (d / "BedrockAC-Client.exe").is_file():
+        fail(f"覆盖安装失败: exit={r.returncode}")
+    got = (d / "client.properties").read_bytes()
+    if got != keep.encode("utf-8"):
+        fail(f"覆盖安装没有保留 client.properties（重装会把设备凭据冲掉导致重新注册/设备码变化）: {got[:120]!r}")
+    out = tmp / "installer_selftest.json"
+    r = subprocess.run([str(d / "BedrockAC-Client.exe"), "--selftest", str(out), "--config", str(d / "client.properties")], timeout=40)
+    if r.returncode != 0 or not out.is_file():
+        fail(f"覆盖安装后的客户端 selftest 失败: exit={r.returncode}")
+    j = json.loads(out.read_text(encoding="utf-8"))
+    exp_ver, exp_cver = expected_versions()
+    if j.get("version") != exp_ver or j.get("clientVersion") != exp_cver:
+        fail(f"安装包内客户端版本过期（期望 {exp_ver} / {exp_cver}，实际 {j.get('version')} / {j.get('clientVersion')}），重跑 build_windows_installer.py")
+    # 反向验证：全新目录安装出来的是空白模板（不能把 KeepMe 配置带过去）
+    d2 = tmp / "fresh_install"
+    r = subprocess.run([str(inst), "--silent", "--dir", str(d2), "--no-shortcuts"], timeout=120)
+    fresh = (d2 / "client.properties").read_text(encoding="utf-8") if (d2 / "client.properties").is_file() else ""
+    if r.returncode != 0 or "KeepMe" in fresh or "name=" not in fresh:
+        fail(f"全新安装的 client.properties 异常: {fresh[:120]!r}")
+    print(f"INSTALLER OK: 覆盖安装保留 client.properties；安装包内客户端版本 {j['version']}（{j['clientVersion']}）；全新安装为空白模板")
 
 
 def main():
@@ -246,6 +317,8 @@ def main():
         st = run_selftest(tmp)
         run_e2e(tmp, st["score"], keys.get("CLIENT_KEY"))
     check_zip(keys.get("CLIENT_KEY"))
+    with tempfile.TemporaryDirectory(prefix="bedrockac_installer_") as td2:
+        check_installer_preserve(pathlib.Path(td2))
     print("ALL OK")
 
 

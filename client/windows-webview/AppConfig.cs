@@ -88,7 +88,55 @@ internal sealed class AppConfig
         {
             cfg.DeviceSecret = legacySecret;
         }
+        // 安装目录被整个删掉重装（卸载重装 / 旧安装程序覆盖）时 client.properties 会丢；
+        // 设备密钥另存一份在 %LOCALAPPDATA%\BedrockAC-Client\identity.dat（同样用机器码封存），
+        // 能恢复就不用重新 enroll（否则服务端 409 DEVICE_ALREADY_ENROLLED，必须管理员重置）
+        if (string.IsNullOrWhiteSpace(cfg.DeviceSecret))
+        {
+            string restored = ReadBackupSecret();
+            if (!string.IsNullOrWhiteSpace(restored)) cfg.DeviceSecret = restored;
+        }
         return cfg;
+    }
+
+    /// <summary>设备凭据备份文件（位于安装目录之外，卸载安装目录不会删除）。</summary>
+    public static string IdentityBackupPath()
+    {
+        // 自动化测试可指定独立备份文件，避免把假面板签发的测试密钥写进用户真实凭据
+        string over = Environment.GetEnvironmentVariable("BEDROCKAC_IDENTITY_BACKUP");
+        if (!string.IsNullOrWhiteSpace(over)) return Path.GetFullPath(over);
+        string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BedrockAC-Client");
+        return Path.Combine(dir, "identity.dat");
+    }
+
+    private static string ReadBackupSecret()
+    {
+        try
+        {
+            string p = IdentityBackupPath();
+            if (!File.Exists(p)) return "";
+            string sealedStr = File.ReadAllText(p, Encoding.UTF8).Trim();
+            if (!SecretBox.IsSealed(sealedStr)) return "";
+            return SecretBox.Decrypt(sealedStr, MachineId.Code()) ?? "";
+        }
+        catch { return ""; }
+    }
+
+    private static void WriteBackupSecret(string sealedStr)
+    {
+        try
+        {
+            string p = IdentityBackupPath();
+            if (string.IsNullOrEmpty(sealedStr))
+            {
+                if (File.Exists(p)) File.Delete(p);
+                return;
+            }
+            string dir = Path.GetDirectoryName(p);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllText(p, sealedStr, new UTF8Encoding(false));
+        }
+        catch { }
     }
 
     public string EffectiveChannel()
@@ -114,14 +162,16 @@ internal sealed class AppConfig
             sb.AppendLine("host=" + Host);
             sb.AppendLine("clientKey=" + ClientKey);
             sb.AppendLine("minecraftPath=" + MinecraftPath);
+            string sealedOut = "";
             if (!string.IsNullOrWhiteSpace(DeviceSecret))
             {
                 string enc = SecretBox.Encrypt(DeviceSecret, MachineId.Code());
-                if (enc.Length > 0) sb.AppendLine("deviceSecretEnc=" + enc);
+                if (enc.Length > 0) { sb.AppendLine("deviceSecretEnc=" + enc); sealedOut = enc; }
                 else sb.AppendLine("deviceSecret=" + DeviceSecret);
             }
             sb.AppendLine("heartbeatSeconds=" + HeartbeatSeconds);
             File.WriteAllText(FilePath, sb.ToString(), new UTF8Encoding(false));
+            WriteBackupSecret(sealedOut);
             return true;
         }
         catch { return false; }

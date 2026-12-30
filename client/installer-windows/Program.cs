@@ -34,8 +34,17 @@ internal static class InstallerCore
     public static void Install(string dest, bool shortcuts, bool launch, Action<int, string> progress)
     {
         progress?.Invoke(3, "准备解压安装包…");
+        // 覆盖安装：保留已有 client.properties（玩家名 / 服务器 / 客户端密钥 / 设备凭据 deviceSecretEnc），
+        // 否则重装等于清空设备密钥 → 重新 enroll 会被服务端 409 DEVICE_ALREADY_ENROLLED 拒掉，看起来像「设备码变了」
+        byte[] oldConfig = null;
         if (Directory.Exists(dest))
         {
+            try
+            {
+                string oldCfg = Path.Combine(dest, "client.properties");
+                if (File.Exists(oldCfg)) oldConfig = File.ReadAllBytes(oldCfg);
+            }
+            catch { oldConfig = null; }
             try { Directory.Delete(dest, true); }
             catch (Exception ex) { throw new IOException("无法清理旧安装目录（客户端是否正在运行？）：" + ex.Message); }
         }
@@ -64,6 +73,11 @@ internal static class InstallerCore
             }
             done++;
             if (done % 25 == 0 || done >= total) progress?.Invoke(5 + done * 80 / total, "正在安装文件… " + done + "/" + total);
+        }
+        // 覆盖安装时恢复原配置（解压出的 client.properties 只是空白模板，不能覆盖玩家的真实配置）
+        if (oldConfig != null && oldConfig.Length > 0)
+        {
+            try { File.WriteAllBytes(Path.Combine(dest, "client.properties"), oldConfig); } catch { }
         }
         string exe = Path.Combine(dest, "BedrockAC-Client.exe");
         if (!File.Exists(exe)) throw new InvalidOperationException("解压后未找到 BedrockAC-Client.exe");

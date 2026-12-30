@@ -60,12 +60,15 @@ def main():
     if BASE.exists():
         shutil.rmtree(BASE, ignore_errors=True)
     BASE.mkdir(parents=True, exist_ok=True)
+    # 清掉旧 obj/bin 并禁用常驻编译服务：否则 CreateAppHost 可能踩到被上一轮 singlefilehost 映射占住的 apphost → MSB4018
+    for stale in (PROJ.parent / "obj", PROJ.parent / "bin"):
+        shutil.rmtree(stale, ignore_errors=True)
     cmd = [
         "dotnet", "publish", str(PROJ), "-c", "Release", "-r", "win-x64",
         "--self-contained", "true",
         "-p:PublishSingleFile=true", "-p:IncludeNativeLibrariesForSelfExtract=true",
         "-p:EnableCompressionInSingleFile=true", "-p:DebugType=none", "-p:DebugSymbols=false",
-        "-o", str(BASE), "--nologo", "-v", "quiet",
+        "-o", str(BASE), "--nologo", "-v", "quiet", "--disable-build-servers",
     ]
     r = subprocess.run(cmd, capture_output=True, text=False)
     out = (r.stdout or b"").decode("utf-8", "replace") + (r.stderr or b"").decode("gb18030", "replace")

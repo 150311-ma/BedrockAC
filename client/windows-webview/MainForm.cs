@@ -18,8 +18,8 @@ namespace BedrockAC.Client;
 internal sealed class MainForm : Form
 {
     public const string AppName = "BedrockAC 专用客户端";
-    public const string Version = "2.0.7";
-    public const string ClientVersion = "dedicated/2.0.7-webview";
+    public const string Version = "2.0.8";
+    public const string ClientVersion = "dedicated/2.0.8-webview";
     private const string DeviceClassWin = "ANDROID";
     private const string ScanPolicyWin = "full";
 
