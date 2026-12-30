@@ -139,6 +139,7 @@ export default {
     if (path === "/api/patrol/watch" && method === "POST") return await patrolWatch(env, request);
     if (path === "/api/patrol/live" && method === "GET") return await patrolLive(env, request, url);
     if (path === "/api/patrol/verdict" && method === "POST") return await patrolVerdict(env, request);
+    if (path === "/api/patrol/types" && method === "GET") return await patrolTypes(env, request);
     if (path === "/api/bds/live" && method === "POST") return await bdsLive(env, request);
     if (path === "/api/admin/cheatsigs" && method === "GET") return await adminCheatSigs(env, request);
     if (path === "/api/status") {
@@ -1345,10 +1346,20 @@ async function patrolList(env, request) {
   const u = admin ? { user: "管理员", role: "admin" } : await webUserOf(env, request);
   if (!u) return json({ ok: false, error: "请先登录巡查账号" }, 401);
   const pat = await loadObjKey(env, PATROL_KEY);
-  const items = Object.values(pat).sort((a, b) => (Number(b.totalWeight) || 0) - (Number(a.totalWeight) || 0)).slice(0, 100);
+  let items = Object.values(pat).sort((a, b) => (Number(b.totalWeight) || 0) - (Number(a.totalWeight) || 0)).slice(0, 100);
+  const isAdmin = u.role === "admin";
+  if (!isAdmin) {
+    // 普通玩家看不到细节违规类型（细节权重 + 管理员记录的细节标签全部剥离）
+    items = items.map((e) => {
+      const c = Object.assign({}, e);
+      delete c.detailWeights;
+      if (Array.isArray(c.recentVerdicts)) c.recentVerdicts = c.recentVerdicts.map((r) => { const x = Object.assign({}, r); delete x.detail; return x; });
+      return c;
+    });
+  }
   const w = await loadObjKey(env, WATCH_KEY);
   const watch = (Number(w.until || 0) > Date.now() && Array.isArray(w.targets)) ? w.targets : [];
-  return json({ ok: true, items, me: u, watch });
+  return json({ ok: true, items, me: u, watch, canSeeDetail: isAdmin });
 }
 async function patrolWatch(env, request) {
   const admin = isAdminKeyReq(request, env);
@@ -1374,6 +1385,26 @@ async function patrolLive(env, request, url) {
   if (want && Array.isArray(live.players)) player = live.players.find((p) => String(p.n || "").toLowerCase() === want) || null;
   return json({ ok: true, active: targets.length > 0, targets, fresh: !!liveAt && (Date.now() - liveAt) < 8000, liveAt, player });
 }
+// 违规类型：普通玩家只能看到/选择 7 类模糊分类；细节类型仅管理员可见可选
+const PATROL_PUB_TYPES = ["移动异常", "战斗异常", "数据包异常", "交互异常", "操作特征异常", "客户端环境异常", "异常行为"];
+const PATROL_ADMIN_TYPES = {
+  "移动异常": ["飞行 / 悬停", "移动速度异常", "跳跃高度异常", "单步抬升异常", "瞬移 / 超远位移", "穿墙（卡进实心方块）", "视角瞬移"],
+  "战斗异常": ["攻击距离超限", "瞄准辅助（KillAura）", "多目标攻击", "自动连点", "机械点击间隔", "反击退 / 无击退"],
+  "数据包异常": ["移动包频率过高", "非法坐标 / 朝向", "客户端握手/签名校验失败"],
+  "交互异常": ["自动搭桥 / 自动垫脚", "异常放置 / 破坏方块"],
+  "操作特征异常": ["机械点击节律", "固定步长转向", "多类机械特征叠加"],
+  "客户端环境异常": ["调试器附加", "Java 代理 / 调试参数", "内存映射含注入框架", "私有 RWX / 内存加载模块", "内存命中外挂特征", "隐藏模块 / 代理 DLL", "外挂进程特征码", "桌面调试/修改工具运行中", "设备 root / 模拟器检测"],
+  "异常行为": ["其他异常行为", "人工巡查确认异常"],
+};
+async function patrolTypes(env, request) {
+  const admin = isAdminKeyReq(request, env);
+  const u = admin ? { user: "管理员", role: "admin" } : await webUserOf(env, request);
+  if (!u) return json({ ok: false, error: "请先登录巡查账号" }, 401);
+  if (u.role === "admin") {
+    return json({ ok: true, role: "admin", categories: PATROL_PUB_TYPES.map((cat) => ({ cat, details: PATROL_ADMIN_TYPES[cat] || [] })) });
+  }
+  return json({ ok: true, role: "player", categories: PATROL_PUB_TYPES.map((cat) => ({ cat })) });
+}
 async function patrolVerdict(env, request) {
   const admin = isAdminKeyReq(request, env);
   const u = admin ? { user: "管理员", role: "admin" } : await webUserOf(env, request);
@@ -1387,9 +1418,37 @@ async function patrolVerdict(env, request) {
   const w = u.role === "admin" ? 5 : 1;
   e.verdicts = e.verdicts || { cheat: 0, clean: 0 };
   e.verdicts[v] = Math.min(999, (Number(e.verdicts[v]) || 0) + w);
+  let cat = "", detail = "";
+  if (v === "cheat") {
+    let inCat = String(b.type || b.cat || "").trim();
+    // 兼容直接传细节类型：管理员可以按细节映射回分类；普通玩家只接受 7 类模糊分类
+    if (u.role === "admin" && inCat && !PATROL_PUB_TYPES.includes(inCat)) {
+      for (const c of PATROL_PUB_TYPES) { if ((PATROL_ADMIN_TYPES[c] || []).includes(inCat)) { cat = c; detail = inCat; break; } }
+    }
+    if (!cat) cat = PATROL_PUB_TYPES.includes(inCat) ? inCat : "异常行为";
+    if (u.role === "admin") {
+      let inDetail = String(b.detail || "").trim();
+      if (!inDetail && detail) inDetail = detail;
+      if (inDetail && (PATROL_ADMIN_TYPES[cat] || []).includes(inDetail)) detail = inDetail;
+      else detail = "";
+    } else {
+      detail = ""; // 普通玩家提交的细节一律忽略（看不到也不能选）
+    }
+    e.typeWeights = e.typeWeights || {};
+    e.typeWeights[cat] = Math.min(999, (Number(e.typeWeights[cat]) || 0) + w);
+    if (detail) {
+      e.detailWeights = e.detailWeights || {};
+      e.detailWeights[detail] = Math.min(999, (Number(e.detailWeights[detail]) || 0) + w);
+    }
+  }
+  e.recentVerdicts = Array.isArray(e.recentVerdicts) ? e.recentVerdicts : [];
+  const rec = { by: u.user, role: u.role, verdict: v, at: Date.now() };
+  if (v === "cheat") { rec.cat = cat; if (detail) rec.detail = detail; }
+  e.recentVerdicts.push(rec);
+  e.recentVerdicts = e.recentVerdicts.slice(-30);
   e.updatedAt = Date.now(); pat[k] = e;
   await saveObjKey(env, PATROL_KEY, pat);
-  return json({ ok: true, verdicts: e.verdicts, weight: w });
+  return json({ ok: true, verdicts: e.verdicts, weight: w, type: cat || undefined, detail: u.role === "admin" && detail ? detail : undefined });
 }
 async function bdsLive(env, request) {
   if (!safeEq(request.headers.get("x-api-key") || "", env.BDS_KEY || "")) return json({ error: "unauthorized" }, 401);

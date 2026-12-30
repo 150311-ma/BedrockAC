@@ -1957,7 +1957,7 @@ function route() {
     show('pagePunish'); loadPunish();
   }
   else if (h.startsWith('#/changelog')) { if (!AKEY) { location.hash = '#/admin'; return; } show('pageChangelog'); }
-  else if (h.startsWith('#/patrol')) { show('pagePatrol'); ptRefreshMe().then(loadPatrol); }
+  else if (h.startsWith('#/patrol')) { show('pagePatrol'); ptRefreshMe().then(() => ptLoadTypes()).then(loadPatrol); }
   else if (h.startsWith('#/admin')) { if (AKEY) { location.hash = '#/bans'; return; } show('pageAdmin'); }
   else { show('pageHome'); loadList(); }
 }
@@ -3725,6 +3725,7 @@ let PT_TOKEN = '';
 try { PT_TOKEN = localStorage.getItem('bb_pt_token') || ''; } catch (e) { }
 let PT_ME = null;
 let PT_LIVE = { player: '', timer: null };
+let PT_TYPES = [];
 
 function ptHeaders(extra) {
   const h = Object.assign({ 'Content-Type': 'application/json' }, extra || {});
@@ -3745,6 +3746,44 @@ async function ptApi(path, opts) {
   if (!r.ok || j.ok === false) throw new Error(j.error || ('HTTP ' + r.status));
   return j;
 }
+async function ptLoadTypes() {
+  try {
+    const res = await ptFetch('/api/patrol/types', { headers: ptHeaders() });
+    PT_TYPES = (res.j && Array.isArray(res.j.categories)) ? res.j.categories : [];
+  } catch (e) { PT_TYPES = []; }
+  ptFillTypeSelect($('ptLiveType'), '');
+}
+function ptTypeOptionsHtml(keep) {
+  const out = [];
+  if (AKEY) {
+    PT_TYPES.forEach((x) => {
+      out.push('<optgroup label="' + escHtml(x.cat) + '">');
+      out.push('<option value="' + escHtml(x.cat) + '"' + (keep === x.cat ? ' selected' : '') + '>' + escHtml(x.cat) + '（只选分类）</option>');
+      (x.details || []).forEach((d) => {
+        const v = x.cat + '|' + d;
+        out.push('<option value="' + escHtml(v) + '"' + (keep === v ? ' selected' : '') + '>' + escHtml(x.cat) + ' · ' + escHtml(d) + '</option>');
+      });
+      out.push('</optgroup>');
+    });
+  } else {
+    PT_TYPES.forEach((x) => {
+      out.push('<option value="' + escHtml(x.cat) + '"' + (keep === x.cat ? ' selected' : '') + '>' + escHtml(x.cat) + '</option>');
+    });
+  }
+  return out.join('');
+}
+function ptFillTypeSelect(sel, keep) {
+  if (!sel) return;
+  sel.innerHTML = ptTypeOptionsHtml(keep || sel.value || '');
+  if (keep) sel.value = keep;
+}
+function ptSplitType(v) {
+  const raw = String(v || '');
+  const i = raw.indexOf('|');
+  if (i < 0) return { type: raw, detail: '' };
+  return { type: raw.slice(0, i), detail: raw.slice(i + 1) };
+}
+
 async function ptRefreshMe() {
   try {
     const r = await fetch('/api/auth/me', { headers: ptHeaders() });
@@ -3800,13 +3839,25 @@ function ptEntryText(e) {
   if (e.systemRules && e.systemRules.length) bits.push('系统: ' + e.systemRules.join(' / '));
   (e.reports || []).slice(-6).forEach((r) => bits.push((r.role === 'admin' ? '管理员 ' : '玩家 ') + r.by + ': ' + r.reason));
   const w = e.weights || {};
-  if (e.verdicts && (e.verdicts.cheat || e.verdicts.clean)) bits.push('巡查判断 像外挂 ' + (e.verdicts.cheat || 0) + ' / 正常 ' + (e.verdicts.clean || 0));
   if (w.system) bits.push('系统权重 ' + w.system + ' · 管理员 ' + (w.admin || 0) + ' · 玩家 ' + (w.player || 0));
   return bits.join('\n');
+}
+function ptVerdictText(e) {
+  const v = e.verdicts || {};
+  const lines = ['违规 ' + (v.cheat || 0) + ' · 无违规 ' + (v.clean || 0)];
+  const tw = e.typeWeights || {};
+  const cats = Object.keys(tw);
+  if (cats.length) lines.push('违规类型: ' + cats.map((c) => c + ' ' + tw[c]).join(' / '));
+  if (AKEY && e.detailWeights) {
+    const ds = Object.keys(e.detailWeights);
+    if (ds.length) lines.push('细节: ' + ds.map((d) => d + ' ' + e.detailWeights[d]).join(' / '));
+  }
+  return lines.join('\n');
 }
 async function loadPatrol() {
   const tb = $('ptQueueRows'); if (!tb) return;
   if (!PT_ME) await ptRefreshMe();
+  if (!PT_TYPES.length) await ptLoadTypes();
   tb.innerHTML = '';
   const empty = $('ptQueueEmpty');
   if (!AKEY && !PT_TOKEN) {
@@ -3827,8 +3878,8 @@ async function loadPatrol() {
       const tdN = document.createElement('td'); tdN.textContent = e.name || ''; tr.appendChild(tdN);
       const tdW = document.createElement('td'); tdW.textContent = String(e.totalWeight || 0); tr.appendChild(tdW);
       const tdR = document.createElement('td'); tdR.className = 'ap-text'; tdR.textContent = ptEntryText(e); tr.appendChild(tdR);
-      const tdV = document.createElement('td'); tdV.className = 'nowrap';
-      tdV.innerHTML = '像外挂 <b>' + ((e.verdicts && e.verdicts.cheat) || 0) + '</b> · 正常 <b>' + ((e.verdicts && e.verdicts.clean) || 0) + '</b>';
+      const tdV = document.createElement('td'); tdV.className = 'ap-text';
+      tdV.style.whiteSpace = 'pre-wrap'; tdV.textContent = ptVerdictText(e);
       tr.appendChild(tdV);
       const tdA = document.createElement('td'); tdA.className = 'nowrap';
       const mk = (label, cls, fn) => {
@@ -3836,8 +3887,12 @@ async function loadPatrol() {
         b.style.margin = '0 4px 4px 0'; b.onclick = fn; return b;
       };
       tdA.appendChild(mk('第一视角巡查', 'btn-primary', () => ptStartLive(e.name)));
-      tdA.appendChild(mk('标记外挂', 'btn-danger', () => ptVerdict(e.name, 'cheat')));
-      tdA.appendChild(mk('标记正常', 'btn-default', () => ptVerdict(e.name, 'clean')));
+      const sel = document.createElement('select');
+      sel.className = 'form-control'; sel.style.cssText = 'max-width:210px;display:inline-block;margin:0 4px 4px 0;padding:4px 6px;font-size:12px;';
+      sel.innerHTML = ptTypeOptionsHtml('');
+      tdA.appendChild(sel);
+      tdA.appendChild(mk('判违规', 'btn-danger', () => ptVerdict(e.name, 'cheat', sel.value)));
+      tdA.appendChild(mk('判无违规', 'btn-default', () => ptVerdict(e.name, 'clean', '')));
       if (AKEY) tdA.appendChild(mk('封禁', 'btn-danger', async () => {
         if (!confirm('永久封禁巡查对象 ' + e.name + '？')) return;
         try {
@@ -3853,10 +3908,18 @@ async function loadPatrol() {
     if (empty) { empty.style.display = ''; empty.textContent = '加载失败：' + e.message; }
   }
 }
-async function ptVerdict(name, verdict) {
+async function ptVerdict(name, verdict, typeVal) {
   try {
-    const j = await ptApi('/api/patrol/verdict', { method: 'POST', body: JSON.stringify({ player: name, verdict: verdict }) });
-    alert('已记录巡查判断（权重 +' + (j.weight || 1) + '）');
+    const body = { player: name, verdict: verdict };
+    if (verdict === 'cheat') {
+      const t = ptSplitType(typeVal);
+      body.type = t.type || '异常行为';
+      if (AKEY && t.detail) body.detail = t.detail;
+    }
+    const j = await ptApi('/api/patrol/verdict', { method: 'POST', body: JSON.stringify(body) });
+    const tip = (verdict === 'cheat' ? ('判违规（' + (j.type || '') + (j.detail ? ' · ' + j.detail : '') + '）') : '判无违规') + ' 已记录，权重 +' + (j.weight || 1);
+    const lv = $('ptLiveVerdictMsg'); if (lv && PT_LIVE.player === name) lv.textContent = tip;
+    alert(tip);
     loadPatrol();
   } catch (e) { alert(e.message); }
 }
@@ -3865,6 +3928,8 @@ function ptStartLive(name) {
   PT_LIVE.player = name;
   $('ptLiveCard').classList.remove('hide');
   $('ptLiveTitle').textContent = '第一视角实时巡查 · ' + name;
+  if (!PT_TYPES.length) ptLoadTypes(); else ptFillTypeSelect($('ptLiveType'), '');
+  if ($('ptLiveVerdictMsg')) $('ptLiveVerdictMsg').textContent = '';
   $('ptLiveStatus').textContent = '正在请求实时画面…（需要目标在线，且服务器已加载新版巡查脚本）';
   ptFetch('/api/patrol/watch', { method: 'POST', headers: ptHeaders(), body: JSON.stringify({ player: name }) }).catch(() => { });
   if (PT_LIVE.timer) clearInterval(PT_LIVE.timer);
@@ -3946,6 +4011,8 @@ if ($('ptLoginBtn')) {
   $('ptReportBtn').onclick = ptSubmitReport;
   $('ptRefreshBtn').onclick = () => loadPatrol();
   $('ptLiveStop').onclick = ptStopLive;
+  if ($('ptLiveCheat')) $('ptLiveCheat').onclick = () => { if (PT_LIVE.player) ptVerdict(PT_LIVE.player, 'cheat', $('ptLiveType').value); };
+  if ($('ptLiveClean')) $('ptLiveClean').onclick = () => { if (PT_LIVE.player) ptVerdict(PT_LIVE.player, 'clean', ''); };
 }
 
 setAdminUi();

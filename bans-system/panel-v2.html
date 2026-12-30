@@ -635,6 +635,12 @@ html[data-theme="dark"] .hero-badge{color:var(--sf-primary-400)}
       <div class="panel-body">
         <canvas id="ptCanvas" width="960" height="540" style="width:100%;max-width:960px;height:auto;background:#0a0a0a;border-radius:8px;display:block;"></canvas>
         <div class="muted" id="ptLiveStatus" style="margin-top:8px;font-size:12px;">等待实时画面…</div>
+            <div class="form-actions" style="flex-wrap:wrap;gap:6px;margin-top:10px;">
+              <select class="form-control" id="ptLiveType" style="max-width:230px;display:inline-block;"></select>
+              <button class="btn btn-danger" id="ptLiveCheat" type="button">判违规</button>
+              <button class="btn btn-default" id="ptLiveClean" type="button">判无违规</button>
+              <span class="msg" id="ptLiveVerdictMsg"></span>
+            </div>
       </div>
     </div>
   </section>
