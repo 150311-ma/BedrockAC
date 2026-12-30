@@ -77,12 +77,16 @@ async function main() {
   const helpFile = path.join(__dirname, "..", "help", "index.html");
   if (!fs.existsSync(helpFile)) throw new Error("缺帮助库 help/index.html（先跑 python tools/build_help.py）");
   const help = fs.readFileSync(helpFile, "utf8");
+  const panelAppJs = fs.readFileSync(path.join(__dirname, "panel-app.js"), "utf8");
+  const panelV2 = fs.readFileSync(path.join(__dirname, "panel-v2.html"), "utf8");
   // ★ 用替换函数：String.replace 的字符串替换会把内容里的 $$ / $& / $' 当特殊模式（$$ 会被压成 $，
   //   内联脚本里的 `$$` 辅助函数就会被改坏→ SyntaxError），必须走函数形式原样写入
   const ed = fs.readFileSync(path.join(__dirname, "worker", "_ed25519.js"), "utf8");
   const src = (ed + "\n" + fs.readFileSync(path.join(__dirname, "worker", "_worker.js"), "utf8"))
     .replace("__PANEL_HTML__", () => JSON.stringify(panel))
-    .replace("__HELP_HTML__", () => JSON.stringify(help));
+    .replace("__HELP_HTML__", () => JSON.stringify(help))
+    .replace("__PANEL_APP_JS__", () => JSON.stringify(panelAppJs))
+    .replace("__PANEL_V2_HTML__", () => JSON.stringify(panelV2));
   const fd = new FormData();
   fd.append("metadata", new Blob([JSON.stringify({
     main_module: "index.js",

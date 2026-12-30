@@ -1,0 +1,663 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="BedrockBans">
+<title>BedrockBans · 控制台</title>
+<style>
+/* ══ BedrockBans 面板 · 新界面（Simpfun Console 风格）════════════════════════
+   设计令牌：简幻欢 Simpfun Console UI 设计标准 v1.0（primary #00c16a / neutral slate）
+   令牌：颜色、圆角、字体、间距；支持 light / dark（html[data-theme]）           */
+:root{
+  --sf-primary:#00c16a; --sf-primary-50:#effdf5; --sf-primary-100:#d9fbe8; --sf-primary-200:#b3f5d1;
+  --sf-primary-400:#00dc82; --sf-primary-600:#00a155; --sf-primary-900:#0a5331;
+  --sf-primary-hover:rgba(0,193,106,.75); --sf-primary-soft:rgba(0,193,106,.10);
+  --sf-success:#00c16a; --sf-info:#2b7fff; --sf-warning:#f0b100; --sf-error:#fb2c36;
+  --sf-status-running:#00c16a; --sf-status-starting:#00a6f4; --sf-status-stopping:#ff6900; --sf-status-down:#fb2c36; --sf-status-neutral:#62748e;
+  --sf-text:#171717; --sf-text-toned:#404040; --sf-text-muted:#737373; --sf-text-dimmed:#90a1b9;
+  --sf-bg:#ffffff; --sf-bg-muted:#fafafa; --sf-bg-elevated:#f5f5f5;
+  --sf-border:#e5e5e5; --sf-border-accented:#d4d4d4;
+  --sf-radius:4px; --sf-radius-md:6px; --sf-radius-lg:8px; --sf-radius-xl:12px;
+  --sf-header-h:64px; --sf-container:1280px; --sf-sidebar-w:236px;
+  --sf-font-sans:"Public Sans","PingFang SC","Microsoft YaHei",sans-serif;
+  --sf-font-mono:"JetBrains Mono","Consolas",monospace;
+  --sf-ring:0 0 0 3px rgba(0,193,106,.25);
+  --sf-shadow-lg:0 10px 30px rgba(0,0,0,.08);
+  color-scheme:light;
+  --primary:#00c16a; --danger:#fb2c36; --success:#00c16a; --muted:#737373; --line:#e5e5e5; --bg2:#f5f5f5;
+}
+html[data-theme="dark"]{
+  --sf-bg:#0a0a0a; --sf-bg-muted:#171717; --sf-bg-elevated:#262626;
+  --sf-text:#fafafa; --sf-text-toned:#d4d4d4; --sf-text-muted:#a3a3a3; --sf-text-dimmed:#737373;
+  --sf-border:#262626; --sf-border-accented:#404040;
+  --primary:#00c16a; --danger:#fb2c36; --success:#00c16a; --muted:#a3a3a3; --line:#262626; --bg2:#171717;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--sf-bg);color:var(--sf-text);font:14px/1.55 var(--sf-font-sans);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+a{color:var(--sf-primary-600);text-decoration:none}
+a:hover{text-decoration:underline}
+code,pre,.mono{font-family:var(--sf-font-mono)}
+code{font-size:.92em;background:var(--sf-bg-elevated);padding:1px 5px;border-radius:4px}
+.hide{display:none!important}
+.muted{color:var(--sf-text-muted)}
+.nowrap{white-space:nowrap}
+.noselect{user-select:none}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:var(--sf-border);border-radius:9999px;border:2px solid var(--sf-bg)}
+
+/* ── 壳层：侧栏 + 顶栏 ── */
+.app{display:flex;min-height:100vh}
+.sidebar{position:fixed;left:0;top:0;bottom:0;width:var(--sf-sidebar-w);display:flex;flex-direction:column;background:var(--sf-bg);border-right:1px solid var(--sf-border);z-index:40;transition:transform .2s ease}
+.sb-head{height:var(--sf-header-h);display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--sf-border);flex:0 0 auto}
+.sb-logo{width:30px;height:30px;border-radius:8px;background:var(--sf-primary);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:15px;letter-spacing:-.02em;box-shadow:0 6px 14px rgba(0,193,106,.30)}
+.sb-title{display:flex;flex-direction:column;line-height:1.2}
+.sb-name{font-weight:700;font-size:14.5px;letter-spacing:-.01em}
+.sb-sub{font-size:9.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--sf-text-muted)}
+.sb-nav{flex:1;overflow:auto;padding:8px 8px 12px}
+.sb-group{font-size:10px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--sf-text-muted);padding:14px 10px 6px}
+.sb-nav a{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:var(--sf-radius-md);color:var(--sf-text-toned);font-size:13.5px;font-weight:500;margin-bottom:2px;transition:background-color .15s,color .15s}
+.sb-nav a:hover{background:var(--sf-bg-elevated);color:var(--sf-text);text-decoration:none}
+.sb-nav a.active{background:var(--sf-primary-soft);color:var(--sf-primary-600);font-weight:600}
+html[data-theme="dark"] .sb-nav a.active{color:var(--sf-primary-400);background:rgba(0,193,106,.14)}
+.sb-nav a svg{width:16px;height:16px;flex:0 0 auto;opacity:.85}
+.sb-nav .badge{margin-left:auto}
+.sb-foot{border-top:1px solid var(--sf-border);padding:8px 8px 10px;display:flex;flex-direction:column;gap:2px;flex:0 0 auto}
+.sb-foot a{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:var(--sf-radius-md);font-size:12.5px;color:var(--sf-text-muted)}
+.sb-foot a:hover{background:var(--sf-bg-elevated);color:var(--sf-text);text-decoration:none}
+.sb-foot a svg{width:15px;height:15px;flex:0 0 auto;opacity:.8}
+.main{flex:1;min-width:0;margin-left:var(--sf-sidebar-w);display:flex;flex-direction:column;min-height:100vh}
+.topbar{position:sticky;top:0;z-index:30;height:var(--sf-header-h);flex:0 0 auto;display:flex;align-items:center;gap:12px;padding:0 24px;border-bottom:1px solid var(--sf-border);background:color-mix(in srgb,var(--sf-bg) 82%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.crumb{font-size:13px;color:var(--sf-text-muted);display:flex;align-items:center;gap:6px}
+.crumb b{color:var(--sf-text);font-weight:600}
+.top-actions{margin-left:auto;display:flex;align-items:center;gap:8px}
+.icon-btn{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:8px;border:1px solid var(--sf-border-accented);background:var(--sf-bg);color:var(--sf-text);cursor:pointer;transition:background-color .15s}
+.icon-btn:hover{background:var(--sf-bg-elevated)}
+.icon-btn svg{width:16px;height:16px}
+.icon-btn .i-moon{display:none}
+html[data-theme="dark"] .icon-btn .i-sun{display:none}
+html[data-theme="dark"] .icon-btn .i-moon{display:block}
+html[data-theme="dark"] .footer-icp a{color:var(--sf-primary-400)}
+#navToggle{display:none}
+.content{width:100%;max-width:var(--sf-container);margin:0 auto;padding:24px;flex:1}
+.content > section:first-child{margin-top:0}
+.footer-icp{max-width:var(--sf-container);width:100%;margin:0 auto;padding:6px 24px 28px;color:var(--sf-text-muted);font-size:12px;text-align:left}
+#sbOverlay{position:fixed;inset:0;background:rgba(10,10,10,.45);z-index:39;display:none}
+@media (max-width:1024px){
+  .sidebar{transform:translateX(-100%);box-shadow:0 0 40px rgba(0,0,0,.16)}
+  body.sb-open .sidebar{transform:none}
+  body.sb-open #sbOverlay{display:block}
+  .main{margin-left:0}
+  #navToggle{display:inline-flex}
+  .topbar{padding:0 16px}
+  .content{padding:16px}
+  .footer-icp{padding:6px 16px 24px}
+}
+
+/* ── 卡片 / 面板 ── */
+.panel,.card{background:var(--sf-bg);border:1px solid var(--sf-border);border-radius:var(--sf-radius-lg);margin:0 0 16px;overflow:hidden}
+.panel-head{display:flex;align-items:center;gap:8px;padding:14px 20px;border-bottom:1px solid var(--sf-border);font-weight:600;font-size:14px}
+.panel-head.between{justify-content:space-between}
+.panel-body{padding:16px 20px}
+.subbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px;padding:10px 12px;border:1px solid var(--sf-border);border-radius:var(--sf-radius-lg);background:var(--sf-bg-muted)}
+
+/* ── 按钮 ── */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:7px 12px;font:500 13px/1.3 var(--sf-font-sans);border-radius:var(--sf-radius-md);border:1px solid transparent;cursor:pointer;white-space:nowrap;background:transparent;color:var(--sf-text);transition:background-color .15s,color .15s,border-color .15s,opacity .15s,box-shadow .15s}
+.btn:disabled{opacity:.55;cursor:not-allowed}
+.btn-primary{background:var(--sf-primary);color:#fff}
+.btn-primary:hover{background:var(--sf-primary-hover)}
+.btn-default{background:var(--sf-bg);border-color:var(--sf-border-accented);color:var(--sf-text)}
+.btn-default:hover{background:var(--sf-bg-elevated)}
+.btn-danger{background:var(--sf-error);color:#fff}
+.btn-danger:hover{opacity:.88}
+.btn:focus-visible{outline:none;box-shadow:var(--sf-ring)}
+.btn-sm{padding:4px 10px;font-size:12px}
+
+/* ── 表单 ── */
+input,select,textarea,button{font-family:inherit}
+.form-control{width:100%;padding:8px 10px;font-size:13.5px;color:var(--sf-text);background:var(--sf-bg);border:1px solid var(--sf-border-accented);border-radius:var(--sf-radius-md);outline:none;transition:border-color .15s,box-shadow .15s}
+.form-control:focus{border-color:var(--sf-primary);box-shadow:var(--sf-ring)}
+.form-control::placeholder{color:var(--sf-text-dimmed)}
+select.form-control{cursor:pointer}
+input[type=checkbox]{accent-color:var(--sf-primary);width:15px;height:15px;vertical-align:-2px}
+label{display:block;font-size:12px;color:var(--sf-text-muted);margin-bottom:4px}
+.check-inline{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--sf-text-toned);margin:2px 0 0;cursor:pointer}
+.row{display:flex;gap:12px;flex-wrap:wrap}
+.row > div{flex:1 1 160px}
+.form-actions{display:flex;align-items:center;gap:6px;margin-top:12px}
+.msg{color:var(--sf-error);font-size:12.5px;margin-left:8px}
+.check-form{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 14px}
+.check-form input.form-control{max-width:320px}
+
+/* ── 表格 ── */
+.tbl-wrap{overflow:auto;-webkit-overflow-scrolling:touch}
+table.table,table.tbl{width:100%;border-collapse:collapse;font-size:13px}
+table.table th,table.tbl th{text-align:left;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--sf-text-muted);background:var(--sf-bg-muted);padding:9px 12px;border-bottom:1px solid var(--sf-border);white-space:nowrap}
+table.table td,table.tbl td{padding:10px 12px;border-bottom:1px solid var(--sf-border);vertical-align:middle;text-align:left}
+table.table tbody tr:last-child td,table.tbl tbody tr:last-child td{border-bottom:0}
+table.table tbody tr:hover,table.tbl tbody tr:hover{background:var(--sf-bg-muted)}
+.tbl-wrap > table tr:last-child td{border-bottom:0}
+
+/* ── 徽章 / 状态 ── */
+.badge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;padding:1px 7px;border-radius:9999px;font-size:11px;font-weight:700;line-height:1.6;background:var(--sf-primary-50);color:var(--sf-primary-600)}
+html[data-theme="dark"] .badge{background:rgba(0,193,106,.16);color:var(--sf-primary-400)}
+.label{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:9999px;font-size:11px;font-weight:700;line-height:1.5;white-space:nowrap}
+.label::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;flex:0 0 auto}
+.label-active,.st-bad{color:var(--sf-error);background:rgba(251,44,54,.12)}
+.label-unbanned,.st-warn{color:#b45309;background:rgba(240,177,0,.16)}
+html[data-theme="dark"] .label-unbanned,html[data-theme="dark"] .st-warn{color:var(--sf-warning)}
+.label-expired,.st-muted,.st-invalid{color:var(--sf-text-muted);background:var(--sf-bg-elevated)}
+.st-ok,.st-handled{color:var(--sf-primary-600);background:var(--sf-primary-soft)}
+html[data-theme="dark"] .st-ok,html[data-theme="dark"] .st-handled{color:var(--sf-primary-400)}
+.st-info,.st-open{color:var(--sf-info);background:rgba(43,127,255,.12)}
+
+/* ── 封禁列表细节 ── */
+.avatar{width:24px;height:24px;border-radius:6px;object-fit:cover;flex:0 0 auto;display:inline-block}
+.avatar-fb{display:inline-flex;width:24px;height:24px;border-radius:6px;background:var(--sf-primary-soft);color:var(--sf-primary-600);font-weight:700;font-size:11px;align-items:center;justify-content:center;flex:0 0 auto}
+.avatar-name{display:flex;align-items:center;gap:8px;font-weight:500}
+.console-ic{display:inline-block;width:16px;height:16px;border:1.5px solid var(--sf-border-accented);border-radius:4px;background:var(--sf-bg-elevated);position:relative;vertical-align:-3px}
+.console-ic:after{content:"";position:absolute;left:3px;top:3px;width:7px;height:1.5px;background:var(--sf-primary);box-shadow:0 3.5px 0 var(--sf-primary)}
+.reason-cell{max-width:420px}
+.reason-text{white-space:normal;overflow-wrap:anywhere;word-break:break-word;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;cursor:pointer;font-size:12.5px;color:var(--sf-text-toned)}
+.reason-text.open{display:block;-webkit-line-clamp:unset;overflow:visible}
+.no-appeal{color:var(--sf-text-muted);font-size:12px}
+.appeal-btn{padding:4px 10px;font-size:12px}
+.ap-text{max-width:420px;white-space:pre-wrap;word-break:break-word;font-size:12.5px}
+
+/* ── 主页 Hero ── */
+.hero{padding:34px 0 26px;max-width:760px}
+.hero-badge{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:9999px;background:var(--sf-primary-soft);color:var(--sf-primary-600);font-size:12px;font-weight:700;border:1px solid rgba(0,193,106,.25)}
+html[data-theme="dark"] .hero-badge{color:var(--sf-primary-400)}
+.hero-badge::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--sf-primary)}
+.hero h1{margin:14px 0 10px;font-size:44px;line-height:1.1;font-weight:900;letter-spacing:-.03em}
+.hero p{margin:0;color:var(--sf-text-muted);font-size:15px;max-width:620px}
+.stat-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin:6px 0 18px}
+.kpi{background:var(--sf-bg);border:1px solid var(--sf-border);border-radius:var(--sf-radius-xl);padding:18px 20px}
+.kpi .k{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--sf-text-muted)}
+.kpi .v{font:800 30px/1.2 var(--sf-font-mono);letter-spacing:-.02em;margin-top:6px}
+.home-links{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.link-card{display:flex;flex-direction:column;gap:4px;padding:14px 16px;border:1px solid var(--sf-border);border-radius:var(--sf-radius-lg);background:var(--sf-bg);color:var(--sf-text);transition:border-color .15s,box-shadow .15s}
+.link-card:hover{border-color:rgba(0,193,106,.5);box-shadow:0 4px 16px rgba(0,193,106,.12);text-decoration:none}
+.link-card b{font-size:14px}
+.link-card span{font-size:12px;color:var(--sf-text-muted)}
+
+/* ── 状态页 ── */
+.status-hero{display:flex;align-items:center;gap:14px;padding:18px 20px;border:1px solid var(--sf-border);border-radius:var(--sf-radius-lg);background:var(--sf-bg);margin:0 0 16px}
+.status-dot{width:10px;height:10px;border-radius:50%;background:var(--sf-status-neutral);flex:0 0 auto;box-shadow:0 0 0 4px rgba(98,116,142,.18)}
+.status-hero[data-state="online"]{border-color:rgba(0,193,106,.35);background:linear-gradient(135deg,var(--sf-bg) 55%,rgba(0,193,106,.07))}
+.status-hero[data-state="online"] .status-dot{background:var(--sf-status-running);box-shadow:0 0 0 4px rgba(0,193,106,.18)}
+.status-hero[data-state="degraded"] .status-dot{background:var(--sf-warning);box-shadow:0 0 0 4px rgba(240,177,0,.18)}
+.status-hero[data-state="offline"] .status-dot,.status-hero[data-state="error"] .status-dot{background:var(--sf-status-down);box-shadow:0 0 0 4px rgba(251,44,54,.18)}
+.status-title{font-size:17px;font-weight:700;line-height:1.3}
+.status-sub{color:var(--sf-text-muted);font-size:12.5px;margin-top:2px;word-break:break-word}
+.stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:0 0 16px}
+.scard{background:var(--sf-bg);border:1px solid var(--sf-border);border-radius:var(--sf-radius-lg);padding:14px 16px}
+.scard .k{font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--sf-text-muted)}
+.scard .v{font:700 22px/1.25 var(--sf-font-mono);margin-top:4px}
+.st-table td{text-align:left}
+
+/* ── 登录卡 ── */
+#pageAdmin{padding:12px 0 30px}
+.auth-wrap{display:flex;justify-content:center;position:relative}
+.auth-card{width:100%;max-width:448px;background:var(--sf-bg);border:1px solid var(--sf-border);border-radius:var(--sf-radius-lg);box-shadow:var(--sf-shadow-lg),0 10px 34px rgba(0,193,106,.12);overflow:hidden;position:relative}
+.auth-head{padding:28px 28px 4px;text-align:center}
+.auth-logo{width:56px;height:56px;margin:0 auto 14px;border-radius:14px;background:var(--sf-primary);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:900;font-size:24px;box-shadow:0 10px 24px rgba(0,193,106,.35)}
+.auth-head h2{margin:0 0 6px;font-size:22px;font-weight:700;letter-spacing:-.01em}
+.auth-head p{margin:0;color:var(--sf-text-muted);font-size:13px;line-height:1.5}
+.auth-body{padding:20px 28px 26px}
+.auth-btn{width:100%;margin-top:12px;padding:9px 12px;font-size:14px;box-shadow:0 8px 18px rgba(0,193,106,.22)}
+.auth-body .msg{margin:8px 0 0;min-height:18px}
+.auth-hint{margin:10px 0 0;color:var(--sf-text-muted);font-size:12px}
+
+/* ── 公告条 ── */
+.ann-banner{display:flex;gap:12px;align-items:flex-start;margin:0 0 16px;padding:12px 16px;border-radius:var(--sf-radius-lg);border:1px solid rgba(43,127,255,.25);background:rgba(43,127,255,.07);color:var(--sf-text)}
+.ann-banner.ann-important{border-color:rgba(240,177,0,.35);background:rgba(240,177,0,.11)}
+.ann-banner.ann-urgent{border-color:rgba(251,44,54,.35);background:rgba(251,44,54,.09)}
+.ann-body{flex:1;min-width:0}
+.ann-text{white-space:pre-wrap;margin-top:3px;font-size:13.5px}
+.ann-meta{font-size:12px;color:var(--sf-text-muted);margin-top:4px}
+.ann-x{border:0;background:transparent;font-size:20px;line-height:1;cursor:pointer;color:inherit;flex:0 0 auto}
+
+/* ── 旧区段复用的表单/列表样式（文案不动只换皮） ── */
+.punish-table td{text-align:left!important;vertical-align:middle}
+.punish-group td{background:var(--sf-bg-muted)!important;font-weight:700}
+.punish-desc{color:var(--sf-text-muted);font-size:12px;margin-top:2px}
+.w-input,.m-input{width:74px;padding:6px 8px;border:1px solid var(--sf-border-accented);border-radius:6px;font:inherit;background:var(--sf-bg);color:var(--sf-text)}
+.a-select{max-width:190px;padding:6px 8px;border:1px solid var(--sf-border-accented);border-radius:6px;font:inherit;background:var(--sf-bg);color:var(--sf-text)}
+.changelog h4{margin:16px 0 6px;font-size:13.5px}
+.changelog h4:first-child{margin-top:0}
+.changelog ul{margin:0 0 10px;padding-left:18px}
+.changelog li{margin:5px 0;color:var(--sf-text-toned)}
+.ann-form > label{margin-top:10px}
+.ann-checks{display:flex;gap:16px;margin-top:6px;flex-wrap:wrap}
+.ann-hist-row{padding:6px 0;border-bottom:1px dashed var(--sf-border);font-size:13px;word-break:break-word}
+
+/* ── 弹窗 ── */
+.modal-backdrop{position:fixed;inset:0;background:rgba(10,10,10,.55);display:flex;align-items:center;justify-content:center;z-index:60;padding:16px}
+.modal-box{background:var(--sf-bg);border:1px solid var(--sf-border);width:min(560px,94vw);max-height:90vh;display:flex;flex-direction:column;border-radius:var(--sf-radius-xl);box-shadow:0 24px 60px rgba(0,0,0,.28);overflow:hidden}
+.modal-head{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--sf-border);font-weight:600;flex:0 0 auto}
+.modal-x{border:0;background:transparent;font-size:20px;cursor:pointer;line-height:1;color:var(--sf-text-muted)}
+.modal-x:hover{color:var(--sf-text)}
+.modal-body{padding:16px 18px;overflow:auto}
+.modal-body textarea.form-control{resize:vertical;min-height:110px}
+.modal-body label{margin-top:10px}
+.evidence-box{width:min(980px,96vw)}
+.replay-box{width:min(1180px,96vw)}
+
+/* ── 回放与证据 ── */
+.replay-flex{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
+.replay-main{flex:1 1 560px;min-width:300px}
+.replay-side{flex:0 0 340px;max-width:100%}
+.replay-canvas{width:100%;height:auto;background:#0a0a0a;border-radius:var(--sf-radius-lg);display:block}
+.replay-ctl{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0;font-size:13px}
+.replay-ctl input[type=range]{flex:1;min-width:150px;accent-color:var(--sf-primary)}
+.replay-meta{color:var(--sf-text-muted);font-size:12px;margin-bottom:8px;line-height:1.6}
+.replay-snaps{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.replay-snap-btn{padding:4px 10px;font-size:12px;border:1px solid var(--sf-border-accented);background:var(--sf-bg);color:var(--sf-text);border-radius:var(--sf-radius-md);cursor:pointer}
+.replay-snap-btn:hover{border-color:var(--sf-primary);color:var(--sf-primary-600)}
+.ev-table{width:100%;border-collapse:collapse;font-size:12px;margin:6px 0 10px}
+.ev-table th,.ev-table td{border:1px solid var(--sf-border);padding:4px 8px;text-align:left;vertical-align:top}
+.ev-table th{background:var(--sf-bg-muted);white-space:nowrap;font-weight:600}
+.ev-table tr:hover{background:transparent}
+.ev-pre{font:11px/1.45 var(--sf-font-mono);white-space:pre-wrap;word-break:break-all;background:var(--sf-bg-elevated);padding:8px;border-radius:var(--sf-radius-md);max-height:260px;overflow:auto;margin:4px 0 8px}
+.ev-scroll{max-height:320px;overflow:auto}
+.ev-k{color:var(--sf-text-muted)}
+.ev-title{font-weight:700;margin:12px 0 4px;font-size:13px}
+
+@media (max-width:640px){
+  .hero h1{font-size:32px}
+  .hero{padding:18px 0 14px}
+  table.table th,table.table td,table.tbl th,table.tbl td{padding:8px 9px}
+  .panel-head{padding:12px 14px}
+  .panel-body{padding:14px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar" id="sidebar" aria-label="主导航">
+    <div class="sb-head">
+      <div class="sb-logo">B</div>
+      <div class="sb-title"><span class="sb-name">BedrockBans</span><span class="sb-sub">反作弊控制台</span></div>
+    </div>
+    <nav class="sb-nav">
+      <div class="sb-group">总览</div>
+      <a href="#/" id="navHome"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9.5 12 3l9 6.5V21a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg>主页</a>
+      <a href="#/status" id="navStatus"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>服务器状态</a>
+      <div class="sb-group">封禁管理</div>
+      <a href="#/bans" id="navBans"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></svg>封禁处理<span class="badge" id="navCount">0</span></a>
+      <a href="#/review" class="adminOnly hide" id="navReview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg>复核队列<span class="badge" id="navReviewCount">0</span></a>
+      <a href="#/appeals" class="adminOnly hide" id="navAppeal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>申诉工单<span class="badge" id="navAppealCount">0</span></a>
+      <a href="#/users" class="adminOnly hide" id="navUsers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>用户管理</a>
+      <div class="sb-group">配置</div>
+      <a href="#/punish" class="adminOnly hide" id="navPunish"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" x2="4" y1="21" y2="14"/><line x1="4" x2="4" y1="10" y2="3"/><line x1="12" x2="12" y1="21" y2="12"/><line x1="12" x2="12" y1="8" y2="3"/><line x1="20" x2="20" y1="21" y2="16"/><line x1="20" x2="20" y1="12" y2="3"/><line x1="1" x2="7" y1="14" y2="14"/><line x1="9" x2="15" y1="8" y2="8"/><line x1="17" x2="23" y1="16" y2="16"/></svg>梯度处罚</a>
+      <a href="#/announce" class="adminOnly hide" id="navAnnounce"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg>公告</a>
+      <a href="#/changelog" id="navLog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>更新日志</a>
+    </nav>
+    <div class="sb-foot">
+      <a href="/help" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>帮助中心</a>
+      <a href="/" title="返回旧版界面"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>旧版界面</a>
+    </div>
+  </aside>
+  <div id="sbOverlay"></div>
+  <div class="main">
+    <header class="topbar">
+      <button class="icon-btn" id="navToggle" type="button" title="打开导航" aria-label="打开导航"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="18" y2="18"/></svg></button>
+      <div class="crumb">控制台 / <b id="topTitle">主页</b></div>
+      <div class="top-actions">
+        <button class="icon-btn" id="themeBtn" type="button" title="切换主题" aria-label="切换主题">
+          <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+          <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/></svg>
+        </button>
+        <button class="btn btn-default" id="adminToggle" type="button">管理登录</button>
+      </div>
+    </header>
+    <main class="content">
+      <div id="annBanner" class="ann-banner hide"></div>
+
+      <section id="pageHome">
+        <div class="hero">
+          <span class="hero-badge">BedrockAC · 反作弊管理面板</span>
+          <h1>欢迎来到 BedrockBans<br>惩罚列表</h1>
+          <p>这里列出了本服所有的惩罚列表。封禁记录、申诉工单、机器码封禁与服务器状态都可以在左侧导航直接进入。</p>
+        </div>
+        <div class="stat-cards">
+          <div class="kpi"><div class="k">生效中的封禁</div><div class="v" id="stActive">0</div></div>
+          <div class="kpi"><div class="k">历史记录</div><div class="v" id="stTotal">0</div></div>
+        </div>
+        <div class="home-links">
+          <a class="link-card" href="#/bans"><b>封禁处理</b><span>查看全部封禁、申诉入口与服务端证据</span></a>
+          <a class="link-card" href="#/status"><b>服务器状态</b><span>服务器心跳、TPS 与在线情况（无需登录）</span></a>
+          <a class="link-card" href="/help" target="_blank" rel="noopener"><b>帮助中心</b><span>使用说明、客户端下载与部署文档</span></a>
+        </div>
+      </section>
+
+      <section id="pageStatus" class="hide">
+        <div class="status-hero" id="stHero" data-state="unknown">
+          <span class="status-dot"></span>
+          <div style="flex:1;min-width:0;">
+            <div class="status-title" id="stTitle">正在获取服务器状态…</div>
+            <div class="status-sub" id="stSub">公开页面 · 无需管理员登录 · 每 15 秒自动刷新</div>
+          </div>
+          <button class="btn btn-default" id="stRefresh" type="button">刷新</button>
+        </div>
+        <div class="stat-grid">
+          <div class="scard"><div class="k">在线玩家</div><div class="v" id="stPlayers">—</div></div>
+          <div class="scard"><div class="k">服务器 TPS</div><div class="v" id="stTps">—</div></div>
+          <div class="scard"><div class="k">运行时长</div><div class="v" id="stUptime" style="font-size:17px;">—</div></div>
+          <div class="scard"><div class="k">专用客户端在线</div><div class="v" id="stClients">—</div></div>
+          <div class="scard"><div class="k">生效中的封禁</div><div class="v" id="stBans">—</div></div>
+          <div class="scard"><div class="k">历史封禁总数</div><div class="v" id="stTotalBans">—</div></div>
+          <div class="scard"><div class="k">待处理申诉</div><div class="v" id="stAppeals">—</div></div>
+          <div class="scard"><div class="k">梯度处罚规则</div><div class="v" id="stRules">—</div></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head">监控详情 <span class="muted" id="stUpdated" style="font-weight:400;font-size:12px;"></span></div>
+          <div class="panel-body">
+            <div class="tbl-wrap">
+              <table class="table st-table">
+                <thead><tr><th style="width:200px;">监控项</th><th style="width:190px;">状态</th><th>说明</th></tr></thead>
+                <tbody>
+                  <tr><td>游戏服务器（BDS 反作弊桥）</td><td id="stRowServer">—</td><td id="stRowServerDesc">—</td></tr>
+                  <tr><td>反作弊脚本版本</td><td id="stRowVer">—</td><td id="stRowVerDesc">—</td></tr>
+                  <tr><td>专用客户端在线</td><td id="stRowClients">—</td><td id="stRowClientsDesc">—</td></tr>
+                  <tr><td>封禁数据 / 申诉 / 梯度处罚</td><td id="stRowBans">—</td><td id="stRowBansDesc">—</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="muted" style="font-size:12px;margin:10px 0 0;">公开访问仅显示在线状态；登录管理员后可查看版本/在线玩家/TPS/客户端/封禁等详细指标。详细指标来自鉴权接口 <code>/api/status/detail</code>。「在线」依据 BDS 内反作弊脚本的心跳上报（正常 15 分钟一次，断网上报失败时每 30 秒重试）；超过 20 分钟未上报判定为离线/失联。本页只展示数量与版本，不公开玩家名。</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="pageBans" class="hide">
+        <div class="panel hide" id="adminPanel">
+          <div class="panel-head between">
+            <span>新增封禁</span>
+            <button class="btn btn-default btn-sm" id="logoutBtn" type="button">退出登录</button>
+          </div>
+          <div class="panel-body">
+            <div class="row">
+              <div><label>玩家名（必填）</label><input class="form-control" id="bname" placeholder="如 Steve"></div>
+              <div><label>原因</label><input class="form-control" id="breason" placeholder="如 使用外挂"></div>
+              <div><label>时长</label><select class="form-control" id="bdur">
+                <option value="0">永久</option><option value="60">1 小时</option><option value="1440">1 天</option>
+                <option value="10080">7 天</option><option value="43200">30 天</option><option value="-1">自定义（分钟）</option>
+              </select></div>
+              <div id="customBox" class="hide"><label>自定义分钟</label><input class="form-control" id="bmins" type="number" min="1" value="60"></div>
+              <div><label>执行人</label><input class="form-control" id="bby" value="控制台"></div>
+            </div>
+            <label class="check-inline"><input type="checkbox" id="banHwid"> 同时封禁机器码（按该玩家专用客户端上报的设备码；解封/删除该记录时自动解除）</label>
+            <div class="form-actions"><button class="btn btn-danger" id="banBtn" type="button">封禁</button><span class="msg" id="banMsg"></span></div>
+          </div>
+        </div>
+        <div class="panel hide" id="selfTestPanel">
+          <div class="panel-head">反作弊自检（点一下就踢，不用外挂）</div>
+          <div class="panel-body">
+            <div class="row" style="align-items:flex-end;">
+              <div><label>玩家名（默认你的号）</label><input class="form-control" id="stPlayer" value="Steve"></div>
+              <div style="flex:0 0 auto;"><button class="btn btn-danger" id="stBtn" type="button">以反作弊名义踢出</button></div>
+            </div>
+            <div class="muted" id="stMsg" style="margin-top:6px;font-size:12px;">点按钮 → 入队 → BDS 5 秒内拉取执行；Cloudflare KV 跨区同步可能延迟十几秒</div>
+          </div>
+        </div>
+        <form class="check-form" id="searchForm">
+          <input type="text" id="q" class="form-control" placeholder="输入玩家名查询…" autocomplete="off">
+          <button class="btn btn-default" type="submit">查询</button>
+          <span class="muted" id="bansHint"></span>
+        </form>
+        <div class="panel">
+          <div class="tbl-wrap">
+            <table class="table">
+              <thead><tr>
+                <th>玩家</th><th>封禁于</th><th>原因</th><th>处理日期</th><th>过期时间</th><th style="width:96px;">申诉</th><th class="adminCol hide">操作</th>
+              </tr></thead>
+              <tbody id="rows"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="muted" id="empty" style="display:none;text-align:center;padding:10px;">没有记录</div>
+      </section>
+
+      <section id="pageAdmin" class="hide">
+        <div class="auth-wrap">
+          <div class="auth-card" id="loginPanel">
+            <div class="auth-head">
+              <div class="auth-logo">B</div>
+              <h2>管理登录</h2>
+              <p>使用管理员密钥登录后可管理封禁、用户设备、梯度处罚与公告。</p>
+            </div>
+            <div class="auth-body">
+              <label>管理密钥（ADMIN_KEY）</label>
+              <input class="form-control" id="akey" type="password" placeholder="粘贴管理密钥" autocomplete="off">
+              <button class="btn btn-primary auth-btn" id="loginBtn" type="button">登录</button>
+              <div class="msg" id="loginMsg"></div>
+              <p class="auth-hint">登录后会记住密钥（localStorage），侧栏「管理」入口可随时回来。</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+<section id="pagePunish" class="hide">
+    <div class="panel">
+      <div class="panel-head">梯度处罚（登录管理员后可见：可改每个违规行为的处罚）</div>
+      <div class="panel-body">
+        <p class="muted" style="font-size:12px;margin-top:0;">
+          <b>当前处罚规则</b>：<b>任何外挂一律封禁 + 踢出（3 秒内完成）</b>；真正外挂 / 作弊命中首犯按原规则时长，同一玩家之后每再次命中，按阶梯往上加一层：
+          <b>1 分钟 → 10 分钟 → 1 小时 → 1 天 → 1 个月 → 1 年 → 永久封禁</b>（如原本 1 小时→1 天、1 天→1 个月、1 年→永久）。<br>
+          玩家侧不显示信誉分及任何反作弊内部信息，提示只告知模糊后的违规分类（如移动异常/战斗异常等）与时长。<br>
+          本页<b>「分值」（权重，0 = 关闭该规则）仍实时生效</b>；逐项动作/封禁分钟列为旧版配置，暂不生效。OP 豁免仍生效（<code>fzbop on</code> 时 OP 不受任何处罚）。
+        </p>
+        <div class="subbar">
+          <b style="font-size:13px;">重置梯度处罚</b>
+          <input class="form-control" id="ladderName" style="max-width:220px;" placeholder="玩家名（精确）" autocomplete="off">
+          <button class="btn btn-default" id="ladderResetBtn" type="button">重置该玩家处罚阶梯</button>
+          <span class="msg" id="ladderMsg"></span>
+        </div>
+        <div style="max-height:62vh;overflow:auto;">
+          <table class="table table-striped table-bordered table-condensed punish-table">
+            <thead><tr><th style="width:130px;">分组</th><th>违规行为（中文）与说明</th><th style="width:86px;">分值</th><th style="width:200px;">处罚</th><th style="width:96px;">封禁分钟</th></tr></thead>
+            <tbody id="punishRows"></tbody>
+          </table>
+        </div>
+        <div style="margin-top:10px;">
+          <button class="btn btn-primary" id="punishSave">保存梯度处罚</button>
+          <span class="msg" id="punishMsg"></span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+<section id="pageChangelog" class="hide">
+    <div class="panel">
+      <div class="panel-head">更新日志</div>
+      <div class="panel-body changelog">
+        <h4>开源框架版</h4>
+        <ul>
+          <li>本仓库开源内容：封禁管理面板、Cloudflare Worker 封禁系统、封禁同步行为包、专用客户端（Windows WebView2 / Android / jar）、帮助中心与构建部署脚本。</li>
+          <li>服务端检测核心（移动/战斗/行为检测规则、规则名称、阈值/权重与 BDS 桥检测逻辑）为闭源组件，不包含在本仓库内。</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+<section id="pageAnnounce" class="hide">
+    <div class="panel">
+      <div class="panel-head">发布公告（多端：面板 / 专用客户端 / QQ 群与管理员）</div>
+      <div class="panel-body ann-form">
+        <label>标题</label><input class="form-control" id="anTitle" maxlength="60" placeholder="例如：服务器维护通知">
+        <label>内容</label><textarea class="form-control" id="anContent" rows="5" maxlength="2000" placeholder="公告正文（支持换行）"></textarea>
+        <div class="row" style="margin-top:8px;">
+          <div><label>级别</label><select class="form-control" id="anLevel"><option value="info">普通</option><option value="important">重要</option><option value="urgent">紧急</option></select></div>
+          <div><label>有效期（分钟，0/留空=永久有效）</label><input class="form-control" id="anDur" type="number" min="0" placeholder="0"></div>
+        </div>
+        <label>发布对象</label>
+        <div class="ann-checks">
+          <label style="margin:0;display:flex;gap:4px;align-items:center;"><input type="checkbox" id="anTgtPanel" checked> 面板页面</label>
+          <label style="margin:0;display:flex;gap:4px;align-items:center;"><input type="checkbox" id="anTgtClient" checked> 专用客户端</label>
+          <label style="margin:0;display:flex;gap:4px;align-items:center;"><input type="checkbox" id="anTgtQq" checked> QQ 通知（群 + 管理员私聊）</label>
+        </div>
+        <div style="margin-top:12px;">
+          <button class="btn btn-primary" id="anPublish">发布公告</button>
+          <button class="btn btn-danger" id="anClear">清除当前公告</button>
+          <span class="msg" id="anMsg"></span>
+        </div>
+        <div class="muted" style="margin-top:10px;font-size:12px;">公告与面板由 Cloudflare Worker 独立存储与下发/推送（QQ 也由 Worker 直连），<b>不依赖游戏服务器(BDS)在线</b>：游戏服崩溃/维护期间仍可正常发布与推送。</div>
+        <div class="muted" id="anCurrent" style="margin-top:12px;font-size:13px;">加载中…</div>
+        <div style="margin-top:14px;"><b style="font-size:13px;">历史公告</b><div id="anHistory" style="margin-top:6px;"></div></div>
+      </div>
+    </div>
+  </section>
+
+<section id="pageUsers" class="hide">
+    <div class="panel">
+      <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <span>用户管理 · 设备绑定（每玩家可同时绑定手机 + 电脑各 1 台）</span>
+        <button class="btn btn-default" id="usersRefresh" type="button">刷新</button>
+      </div>
+      <div class="panel-body">
+        <p class="muted" style="font-size:12px;margin-top:0;">解绑设备码会同时删除该设备密钥（需该设备重新注册）；修改设备码后旧设备密钥作废。</p>
+        <div class="tbl-wrap">
+          <table class="table">
+            <thead><tr><th style="width:140px;">玩家</th><th>已绑定设备（手机 / 电脑）</th><th style="width:70px;">密钥数</th><th style="width:130px;">当前在线</th><th style="width:170px;">操作</th></tr></thead>
+            <tbody id="userRows"></tbody>
+          </table>
+        </div>
+        <div class="muted" id="userEmpty" style="display:none;text-align:center;padding:10px;">暂无用户设备记录</div>
+      </div>
+    </div>
+    <div class="panel" style="margin-top:12px;">
+      <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <span>机器码封禁 · 直接按设备码封禁 / 解封</span>
+        <button class="btn btn-default" id="hwidRefresh" type="button">刷新机器码封禁</button>
+      </div>
+      <div class="panel-body">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;">
+          <input class="form-control" id="hwidCode" style="max-width:340px;" placeholder="设备码 / 机器码（16~64 位十六进制）" autocomplete="off">
+          <select class="form-control" id="hwidDur" style="max-width:130px;">
+            <option value="0">永久</option><option value="60">1 小时</option><option value="1440">1 天</option><option value="10080">7 天</option><option value="43200">30 天</option><option value="-1">自定义分钟</option>
+          </select>
+          <input class="form-control" id="hwidMins" type="number" min="1" style="max-width:120px;display:none;" placeholder="分钟">
+          <input class="form-control" id="hwidReason" style="max-width:220px;" placeholder="封禁原因（可选）" autocomplete="off">
+          <button class="btn btn-danger" id="hwidBanBtn" type="button">封禁该机器码</button>
+          <span class="msg" id="hwidMsg"></span>
+        </div>
+        <div class="tbl-wrap">
+          <table class="table">
+            <thead><tr><th style="width:320px;">机器码（设备码）</th><th style="width:100px;">玩家</th><th>原因</th><th style="width:120px;">到期时间</th><th style="width:84px;">状态</th><th style="width:130px;">操作</th></tr></thead>
+            <tbody id="hwidRows"></tbody>
+          </table>
+        </div>
+        <div class="muted" id="hwidEmpty" style="display:none;text-align:center;padding:8px;">暂无机器码封禁记录</div>
+      </div>
+    </div>
+  </section>
+
+<section id="pageReview" class="hide">
+    <div class="panel">
+      <div class="panel-head">人工复核队列（24 小时优先） <span class="muted" id="reviewSummary" style="font-weight:400;font-size:12px;"></span></div>
+      <div class="panel-body">
+        <p class="muted" style="font-size:12px;margin-top:0;">永久与 1 年封禁自动进入 24 小时优先人工复核；证据要求复核的（如 replay.* 单独临时封 1 天）也会入队。可维持、解封、降级（填分钟）、改规则或标记误报。标记误报/申诉通过会反哺策略：同一规则 7 天内申诉通过 ≥3 次或误报率 &gt;5% 自动降级默认处罚（action → 仅提示）。</p>
+        <div class="tbl-wrap">
+          <table class="tbl">
+            <thead><tr><th style="width:120px;">封禁时间</th><th style="width:100px;">玩家</th><th>规则 / 原因</th><th style="width:110px;">当前时长</th><th style="width:130px;">复核期限</th><th style="width:90px;">证据</th><th style="width:300px;">复核操作</th></tr></thead>
+            <tbody id="reviewRows"></tbody>
+          </table>
+        </div>
+        <div class="muted" id="reviewEmpty" style="display:none;text-align:center;padding:10px;">暂无待复核记录</div>
+      </div>
+    </div>
+  </section>
+
+<section id="pageAppeals" class="hide">
+    <div class="panel">
+      <div class="panel-head">申诉工单 <span class="muted" id="appealSummary" style="font-weight:400;font-size:12px;"></span></div>
+      <div class="panel-body">
+        <p class="muted" style="font-size:12px;margin-top:0;">玩家只能在封禁「生效中」时提交申诉；已解封/已过期的记录无法提交工单。已提交的工单若对应封禁之后被解封/过期，会自动标为无效。管理员登录时会弹出待处理/无效数量提示。</p>
+        <div class="tbl-wrap">
+          <table class="tbl">
+            <thead><tr><th style="width:120px;">提交时间</th><th style="width:110px;">玩家</th><th>封禁原因</th><th>申诉内容</th><th style="width:110px;">联系方式</th><th style="width:100px;">状态</th><th style="width:150px;">操作</th></tr></thead>
+            <tbody id="appealRows"></tbody>
+          </table>
+        </div>
+        <div class="muted" id="appealEmpty" style="display:none;text-align:center;padding:10px;">暂无工单</div>
+      </div>
+    </div>
+  </section>
+    </main>
+    <footer class="footer-icp">BedrockBans · Powered by BedrockAC · © 2026 BedrockAC 项目组 · <a href="#/bans">封禁列表</a> · <a href="/help#article/license">许可协议</a> · <a href="/help#article/terms">服务条款</a> · <a href="/help#article/authors">作者署名</a></footer>
+  </div>
+</div>
+
+<div class="modal-backdrop hide" id="appealModal">
+  <div class="modal-box">
+    <div class="modal-head"><span>提交申诉工单</span><button class="modal-x" id="appealClose" title="关闭">×</button></div>
+    <div class="modal-body">
+      <div class="muted" id="appealBanInfo" style="font-size:12px;margin-bottom:8px;"></div>
+      <label>玩家名</label><input class="form-control" id="apPlayer" readonly>
+      <label style="margin-top:8px;">申诉内容（5~500 字）</label>
+      <textarea class="form-control" id="apText" rows="5" maxlength="500" placeholder="说明为什么你认为这次封禁是误判…"></textarea>
+      <label style="margin-top:8px;">联系方式（可选，QQ / 邮箱）</label>
+      <input class="form-control" id="apContact" maxlength="64" placeholder="方便管理员回复你">
+      <div class="msg" id="apMsg"></div>
+      <div style="margin-top:12px;text-align:right;">
+        <button class="btn btn-default" id="appealCancel">取消</button>
+        <button class="btn btn-primary" id="appealSubmit">提交工单</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop hide" id="evidenceModal">
+  <div class="modal-box evidence-box">
+    <div class="modal-head"><span id="evTitle">服务端证据</span><button class="modal-x" id="evClose" title="关闭">×</button></div>
+    <div class="modal-body" id="evBody"></div>
+  </div>
+</div>
+
+<div class="modal-backdrop hide" id="replayModal">
+  <div class="modal-box replay-box">
+    <div class="modal-head"><span id="replayTitle">封禁前回放</span><button class="modal-x" id="replayClose" title="关闭">×</button></div>
+    <div class="modal-body">
+      <div class="replay-meta" id="replayMeta"></div>
+      <div id="replayBody"></div>
+    </div>
+  </div>
+</div>
+
+<script src="/panel-app.js"></script>
+<script>
+/* 新版界面壳层交互：主题切换（light / dark / system）+ 移动端抽屉 */
+(function () {
+  var docEl = document.documentElement;
+  var mode = 'system';
+  try { mode = localStorage.getItem('bb_ui_theme') || 'system'; } catch (e) { }
+  function resolve(m) {
+    if (m === 'system') { try { return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; } catch (e) { return 'light'; } }
+    return m === 'dark' ? 'dark' : 'light';
+  }
+  function apply() { docEl.setAttribute('data-theme', resolve(mode)); }
+  apply();
+  try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () { if (mode === 'system') apply(); }); } catch (e) { }
+  var btn = document.getElementById('themeBtn');
+  var names = { light: '浅色', dark: '深色', system: '跟随系统' };
+  function label() { if (btn) btn.title = '主题：' + names[mode] + '（点击切换）'; }
+  if (btn) {
+    label();
+    btn.onclick = function () {
+      mode = mode === 'system' ? 'light' : (mode === 'light' ? 'dark' : 'system');
+      try { localStorage.setItem('bb_ui_theme', mode); } catch (e) { }
+      apply(); label();
+    };
+  }
+  var tgl = document.getElementById('navToggle'), ov = document.getElementById('sbOverlay');
+  if (tgl) tgl.onclick = function () { document.body.classList.toggle('sb-open'); };
+  if (ov) ov.onclick = function () { document.body.classList.remove('sb-open'); };
+  var links = document.querySelectorAll('.sb-nav a');
+  for (var i = 0; i < links.length; i++) links[i].addEventListener('click', function () { document.body.classList.remove('sb-open'); });
+})();
+</script>
+</body>
+</html>

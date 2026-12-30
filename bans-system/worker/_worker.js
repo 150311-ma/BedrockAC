@@ -11,6 +11,8 @@
 //     `del:<id>`   = 删除墓碑（供 migrate_kv.mjs 不从旧 `ban:<id>` 复活已删记录）
 const PANEL_HTML = __PANEL_HTML__;
 const HELP_HTML = __HELP_HTML__;
+const PANEL_APP_JS = __PANEL_APP_JS__;
+const PANEL_V2_HTML = __PANEL_V2_HTML__;
 const MAX_HISTORY = 600;
 
 // ── 梯度处罚规则目录：面板「梯度处罚」页的唯一数据源（全部中文名/说明 + 默认分值 + 默认处罚）──
@@ -108,6 +110,13 @@ export default {
 
     if (path === "/" || path === "/index.html") {
       return new Response(PANEL_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+    }
+    // 新版界面（/v2，Simpfun Console 风格）：旧版界面保留在 /，两套界面共用 /panel-app.js
+    if (path === "/v2" || path === "/v2/" || path === "/v2/index.html") {
+      return new Response(PANEL_V2_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+    }
+    if (path === "/panel-app.js" && (method === "GET" || method === "HEAD")) {
+      return new Response(PANEL_APP_JS, { headers: { "content-type": "application/javascript; charset=utf-8", "cache-control": "no-cache" } });
     }
     // 在线帮助中心（帮助库 help/index.html 由部署脚本内联；页面内「返回面板」指向 /）
     if (path === "/help" || path === "/help/" || path === "/help/index.html") {
@@ -594,7 +603,7 @@ function publicReasonOf(b) {
   const by = String((b && b.by) || "");
   const isAuto = by === "BedrockAC 自动" || /^BedrockAC\b/i.test(raw);
   if (!isAuto) return raw; // 管理员手写原因原样；自动封禁原因做模糊化
-  // 自动封禁 reason 形如：BedrockAC review(40): <规则列表> - 详情…   或 BedrockAC block(85): ... / BedrockAC 自动
+  // 自动封禁 reason 形如：BedrockAC review(40): move.flight,move.speed - 详情…   或 BedrockAC block(85): ... / BedrockAC 自动
   const m = /^BedrockAC[^:]*:\s*([^\-|（(]*)/i.exec(raw);
   const cats = [];
   if (m) {
@@ -994,7 +1003,7 @@ function validateClientHeartbeat(b) {
     : platform === "HarmonyOS" ? "PURE_HARMONYOS" : "ANDROID";
   const expectPolicy = expectClass === "PURE_HARMONYOS" ? "skip" : expectClass === "AOSP_COMPAT" ? "no_memory" : "full";
   if (dcRaw !== expectClass || spRaw !== expectPolicy) {
-    return { error: "invalid: deviceClass/scanPolicy 与 platform 不一致" };
+    return { error: "packet.invalid: deviceClass/scanPolicy 与 platform 不一致" };
   }
   return { data: { name, machineCode, platform, version, score, level, rules, deviceClass: dcRaw, scanPolicy: spRaw } };
 }
