@@ -144,6 +144,7 @@
         <a class="nav-link adminOnly hide" href="#/announce" id="navAnnounce">公告</a>
         <a class="nav-link adminOnly hide" href="#/appeals" id="navAppeal">工单 <span class="badge" id="navAppealCount">0</span></a>
         <a class="nav-link adminOnly hide" href="#/changelog" id="navLog">更新日志</a>
+        <a class="nav-link" href="#/patrol" id="navPatrol">巡查</a>
         <a class="nav-link" href="/help" target="_blank" rel="noopener">帮助中心</a>
       </div>
       <a class="admin-btn" href="/v2" title="切换到新版界面（Simpfun Console 风格）" style="text-decoration:none;display:inline-flex;align-items:center;gap:4px;">✦ 新版界面</a>
@@ -404,6 +405,47 @@
           </table>
         </div>
         <div class="muted" id="appealEmpty" style="display:none;text-align:center;padding:10px;">暂无工单</div>
+      </div>
+    </div>
+  </section>
+  <section id="pagePatrol" class="hide">
+    <div class="panel">
+      <div class="panel-head">巡查账号（账号密码，与 Minecraft 账号不绑定）</div>
+      <div class="panel-body">
+        <div class="row" style="align-items:flex-end;">
+          <div><label>用户名（2~16 位）</label><input class="form-control" id="ptUser" autocomplete="off" placeholder="巡查账号用户名"></div>
+          <div><label>密码（6~64 位）</label><input class="form-control" id="ptPass" type="password" autocomplete="off" placeholder="密码"></div>
+          <div style="flex:0 0 auto;display:flex;gap:6px;flex-wrap:wrap;"><button class="btn btn-primary" id="ptLoginBtn" type="button">登录</button><button class="btn btn-default" id="ptRegBtn" type="button">注册普通玩家账号</button><button class="btn btn-default hide" id="ptOutBtn" type="button">退出账号</button></div>
+        </div>
+        <div class="muted" id="ptWho" style="margin-top:8px;font-size:12.5px;">未登录巡查账号（账号密码与 Minecraft 账号不绑定；可注册普通玩家账号举报与巡查）</div>
+        <div class="msg" id="ptAuthMsg"></div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-head">举报玩家（普通玩家也可举报，送入巡查；管理员权重 5，普通玩家权重 1）</div>
+      <div class="panel-body">
+        <div class="row">
+          <div><label>被举报玩家名</label><input class="form-control" id="ptTarget" autocomplete="off" placeholder="游戏内玩家 ID"></div>
+          <div style="flex:2 1 260px;"><label>举报原因</label><input class="form-control" id="ptReason" autocomplete="off" placeholder="例如：战斗异常 / 一直在天上飞 / 秒挖方块"></div>
+        </div>
+        <div class="form-actions"><button class="btn btn-danger" id="ptReportBtn" type="button">提交举报</button><span class="msg" id="ptReportMsg"></span></div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-head between"><span>巡查队列（系统标记 / 管理员举报 / 玩家举报，按权重排序）</span><button class="btn btn-default btn-sm" id="ptRefreshBtn" type="button">刷新</button></div>
+      <div class="panel-body">
+        <div class="tbl-wrap"><table class="table">
+          <thead><tr><th style="width:120px;">玩家</th><th style="width:70px;">权重</th><th>来源与原因</th><th style="width:170px;">巡查判断</th><th style="width:290px;">操作</th></tr></thead>
+          <tbody id="ptQueueRows"></tbody>
+        </table></div>
+        <div class="muted" id="ptQueueEmpty" style="display:none;text-align:center;padding:10px;">暂无巡查对象</div>
+      </div>
+    </div>
+    <div class="panel hide" id="ptLiveCard">
+      <div class="panel-head between"><span id="ptLiveTitle">第一视角实时巡查</span><button class="btn btn-default btn-sm" id="ptLiveStop" type="button">停止巡查</button></div>
+      <div class="panel-body">
+        <canvas id="ptCanvas" width="960" height="540" style="width:100%;max-width:960px;height:auto;background:#0a0a0a;border-radius:8px;display:block;"></canvas>
+        <div class="muted" id="ptLiveStatus" style="margin-top:8px;font-size:12px;">等待实时画面…</div>
       </div>
     </div>
   </section>

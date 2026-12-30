@@ -155,6 +155,38 @@ internal static class MemoryScan
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool Module32Next(IntPtr hSnapshot, ref MODULEENTRY32 lpme);
 
+    public sealed record CheatProc(string Name, string Sha256, string Path);
+
+    private static readonly object CheatProcLock = new();
+    private static List<CheatProc> _lastCheatProcs = new();
+
+    /// <summary>最近一次内存扫描发现的违规修改 Minecraft 的进程快照（供心跳上报，服务端拉黑为外挂特征码）。</summary>
+    internal static CheatProc[] CheatProcsSnapshot()
+    {
+        lock (CheatProcLock) { return _lastCheatProcs.ToArray(); }
+    }
+
+    private static void SetCheatProcs(List<CheatProc> list)
+    {
+        lock (CheatProcLock) { _lastCheatProcs = list ?? new(); }
+    }
+
+    private static string FileSha256(string path)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return "";
+            var fi = new FileInfo(path);
+            if (fi.Length <= 0 || fi.Length > 96L * 1024 * 1024) return "";
+            using var fs = File.OpenRead(path);
+            byte[] h = System.Security.Cryptography.SHA256.HashData(fs);
+            var sb = new StringBuilder(h.Length * 2);
+            foreach (byte x in h) sb.Append(x.ToString("x2"));
+            return sb.ToString();
+        }
+        catch { return ""; }
+    }
+
     private sealed class Acc
     {
         public bool Elf;
@@ -167,6 +199,7 @@ internal static class MemoryScan
         public bool McDebugged;
         public readonly List<string> ForeignThreads = new();
         public readonly List<string> ModifierProcs = new();
+        public readonly List<CheatProc> CheatProcs = new();
         public readonly List<int> TargetPids = new();
     }
 
@@ -204,6 +237,7 @@ internal static class MemoryScan
         }
         catch { /* 内存扫描失败绝不拖垮客户端 */ }
 
+        SetCheatProcs(acc.CheatProcs);
         var hits = new List<DesktopScanner.Hit>();
         if (acc.Hidden.Count > 0)
             hits.Add(new DesktopScanner.Hit("mem.hidden", 45,
@@ -481,6 +515,9 @@ internal static class MemoryScan
                     {
                         string shown = path.Length > 0 ? $"{name} ({CropPath(path)})" : name;
                         acc.ModifierProcs.Add(shown);
+                        string sha = FileSha256(path);
+                        if (sha.Length == 64 && !acc.CheatProcs.Any(c => c.Sha256 == sha))
+                            acc.CheatProcs.Add(new CheatProc(name, sha, path.Length > 200 ? path[..200] : path));
                     }
                 }
             }

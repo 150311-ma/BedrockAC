@@ -304,6 +304,7 @@ html[data-theme="dark"] .hero-badge{color:var(--sf-primary-400)}
       <div class="sb-group">配置</div>
       <a href="#/punish" class="adminOnly hide" id="navPunish"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" x2="4" y1="21" y2="14"/><line x1="4" x2="4" y1="10" y2="3"/><line x1="12" x2="12" y1="21" y2="12"/><line x1="12" x2="12" y1="8" y2="3"/><line x1="20" x2="20" y1="21" y2="16"/><line x1="20" x2="20" y1="12" y2="3"/><line x1="1" x2="7" y1="14" y2="14"/><line x1="9" x2="15" y1="8" y2="8"/><line x1="17" x2="23" y1="16" y2="16"/></svg>梯度处罚</a>
       <a href="#/announce" class="adminOnly hide" id="navAnnounce"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg>公告</a>
+      <a href="#/patrol" id="navPatrol"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>巡查</a>
       <a href="#/changelog" class="adminOnly hide" id="navLog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>更新日志</a>
     </nav>
     <div class="sb-foot">
@@ -596,7 +597,48 @@ html[data-theme="dark"] .hero-badge{color:var(--sf-primary-400)}
       </div>
     </div>
   </section>
-    </main>
+      <section id="pagePatrol" class="hide">
+    <div class="panel">
+      <div class="panel-head">巡查账号（账号密码，与 Minecraft 账号不绑定）</div>
+      <div class="panel-body">
+        <div class="row" style="align-items:flex-end;">
+          <div><label>用户名（2~16 位）</label><input class="form-control" id="ptUser" autocomplete="off" placeholder="巡查账号用户名"></div>
+          <div><label>密码（6~64 位）</label><input class="form-control" id="ptPass" type="password" autocomplete="off" placeholder="密码"></div>
+          <div style="flex:0 0 auto;display:flex;gap:6px;flex-wrap:wrap;"><button class="btn btn-primary" id="ptLoginBtn" type="button">登录</button><button class="btn btn-default" id="ptRegBtn" type="button">注册普通玩家账号</button><button class="btn btn-default hide" id="ptOutBtn" type="button">退出账号</button></div>
+        </div>
+        <div class="muted" id="ptWho" style="margin-top:8px;font-size:12.5px;">未登录巡查账号（账号密码与 Minecraft 账号不绑定；可注册普通玩家账号举报与巡查）</div>
+        <div class="msg" id="ptAuthMsg"></div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-head">举报玩家（普通玩家也可举报，送入巡查；管理员权重 5，普通玩家权重 1）</div>
+      <div class="panel-body">
+        <div class="row">
+          <div><label>被举报玩家名</label><input class="form-control" id="ptTarget" autocomplete="off" placeholder="游戏内玩家 ID"></div>
+          <div style="flex:2 1 260px;"><label>举报原因</label><input class="form-control" id="ptReason" autocomplete="off" placeholder="例如：战斗异常 / 一直在天上飞 / 秒挖方块"></div>
+        </div>
+        <div class="form-actions"><button class="btn btn-danger" id="ptReportBtn" type="button">提交举报</button><span class="msg" id="ptReportMsg"></span></div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-head between"><span>巡查队列（系统标记 / 管理员举报 / 玩家举报，按权重排序）</span><button class="btn btn-default btn-sm" id="ptRefreshBtn" type="button">刷新</button></div>
+      <div class="panel-body">
+        <div class="tbl-wrap"><table class="table">
+          <thead><tr><th style="width:120px;">玩家</th><th style="width:70px;">权重</th><th>来源与原因</th><th style="width:170px;">巡查判断</th><th style="width:290px;">操作</th></tr></thead>
+          <tbody id="ptQueueRows"></tbody>
+        </table></div>
+        <div class="muted" id="ptQueueEmpty" style="display:none;text-align:center;padding:10px;">暂无巡查对象</div>
+      </div>
+    </div>
+    <div class="panel hide" id="ptLiveCard">
+      <div class="panel-head between"><span id="ptLiveTitle">第一视角实时巡查</span><button class="btn btn-default btn-sm" id="ptLiveStop" type="button">停止巡查</button></div>
+      <div class="panel-body">
+        <canvas id="ptCanvas" width="960" height="540" style="width:100%;max-width:960px;height:auto;background:#0a0a0a;border-radius:8px;display:block;"></canvas>
+        <div class="muted" id="ptLiveStatus" style="margin-top:8px;font-size:12px;">等待实时画面…</div>
+      </div>
+    </div>
+  </section>
+</main>
     <footer class="footer-icp">BedrockBans · Powered by BedrockAC · © 2026 BedrockAC 项目组 · <a href="#/bans">封禁列表</a> · <a href="/help#article/license">许可协议</a> · <a href="/help#article/terms">服务条款</a> · <a href="/help#article/authors">作者署名</a></footer>
   </div>
 </div>

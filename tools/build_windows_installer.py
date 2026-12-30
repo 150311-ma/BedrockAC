@@ -6,7 +6,7 @@
 前置: 已运行 build_client_dist.py（存在 build/安装包/BedrockAC-Client-win-x64.zip）
 测试: exe --silent --dir <目录> --no-shortcuts
 """
-import pathlib, shutil, subprocess, sys
+import os, pathlib, shutil, subprocess, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PKG = ROOT / "build" / "安装包"
@@ -18,20 +18,19 @@ EDITIONS = [
 ]
 FINAL_LEGACY = PKG / "需安装版" / "BedrockAC-Client-Setup-v1.0.exe"
 PROJECT_SRC = ROOT / "client" / "installer-windows"
-WORK = ROOT / "build" / "构建文件" / "_setup_publish"
+import tempfile
 
 def main():
     for edition, portable_zip, out_dir, exe_name in EDITIONS:
         if not portable_zip.is_file():
             print(f"WARN 缺 {portable_zip}，跳过 {edition} 安装程序（先跑 build_windows_webview.py）")
             continue
-        for attempt in range(8):
-            if not WORK.exists():
-                break
-            shutil.rmtree(WORK, ignore_errors=True)
-            if WORK.exists():
-                import time
-                time.sleep(0.4)
+        # 每次构建用全新的临时目录（复用同一目录会被上一轮刚产出的 singlefilehost.exe 的内存映射占住 → CreateAppHost MSB4018）
+        # 注意：不要放到 %TEMP%（用户 Temp 下 CreateAppHost 复制 singlefilehost.exe 会报“用户映射区域”失败），放 C://tmp
+        _work_root = pathlib.Path("C:/tmp")
+        _work_root.mkdir(parents=True, exist_ok=True)
+        WORK = _work_root / ("_bedrockac_setup_" + edition + "_" + str(os.getpid()))
+        shutil.rmtree(WORK, ignore_errors=True)
         proj = WORK / "project"
         proj.mkdir(parents=True, exist_ok=True)
         for name in ("Installer.csproj", "Program.cs"):

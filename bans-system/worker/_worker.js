@@ -130,6 +130,17 @@ export default {
     if (path === "/help/v2" || path === "/help/v2/" || path === "/help/v2/index.html") {
       return new Response(HELP_V2_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
     }
+    // ── 巡查 / 举报 / 网页账号 / 外挂进程特征码（账号不与 Minecraft 账号绑定）──
+    if (path === "/api/auth/register" && method === "POST") return await authRegister(env, request);
+    if (path === "/api/auth/login" && method === "POST") return await authLogin(env, request);
+    if (path === "/api/auth/me" && method === "GET") return await authMe(env, request);
+    if (path === "/api/report" && method === "POST") return await patrolReport(env, request);
+    if (path === "/api/patrol/list" && method === "GET") return await patrolList(env, request);
+    if (path === "/api/patrol/watch" && method === "POST") return await patrolWatch(env, request);
+    if (path === "/api/patrol/live" && method === "GET") return await patrolLive(env, request, url);
+    if (path === "/api/patrol/verdict" && method === "POST") return await patrolVerdict(env, request);
+    if (path === "/api/bds/live" && method === "POST") return await bdsLive(env, request);
+    if (path === "/api/admin/cheatsigs" && method === "GET") return await adminCheatSigs(env, request);
     if (path === "/api/status") {
       const list = await loadBans(env);
       const now = Date.now();
@@ -342,7 +353,12 @@ export default {
       if (!safeEq(request.headers.get("x-api-key") || "", env.BDS_KEY || "")) return json({ error: "unauthorized" }, 401);
       const cmds = await loadCmds(env);
       const out = cmds.filter((c) => c && !c.done).sort((a, b) => a.createdAt - b.createdAt);
-      return json({ commands: out });
+      let patrol = [];
+      try {
+        const w = await loadObjKey(env, WATCH_KEY);
+        patrol = (Number(w.until || 0) > Date.now() && Array.isArray(w.targets)) ? w.targets : [];
+      } catch (eW) { }
+      return json({ commands: out, patrol });
     }
     if (path === "/api/command/ack" && method === "POST") {
       if (!safeEq(request.headers.get("x-api-key") || "", env.BDS_KEY || "")) return json({ error: "unauthorized" }, 401);
@@ -1222,6 +1238,207 @@ async function bdsAttest(env, request) {
   return json({ ok: true, count: n });
 }
 
+// ══ 巡查 / 举报 / 网页账号 / 外挂进程特征码（账号密码登录，不与 Minecraft 账号绑定）══════════
+const PATROL_KEY = "patrol", WATCH_KEY = "patrolWatch", LIVE_KEY = "bdsLive", CHEATSIG_KEY = "cheatSigs";
+const ACCOUNTS_KEY = "webAccounts", WSESS_KEY = "webSessions";
+
+async function webSha256Hex(str) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+function randWebToken() {
+  const b = new Uint8Array(24); crypto.getRandomValues(b);
+  return Array.from(b).map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+async function loadObjKey(env, key) {
+  try { const v = await env.BANS.get(key, "json"); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; }
+  catch (e) { return {}; }
+}
+async function saveObjKey(env, key, o) { await env.BANS.put(key, JSON.stringify(o)); }
+function reqUserToken(request) { return String(request.headers.get("x-user-token") || "").replace(/^Bearer\s+/i, "").trim(); }
+function isAdminKeyReq(request, env) { return safeEq(request.headers.get("x-admin-key") || "", env.ADMIN_KEY || ""); }
+async function webUserOf(env, request) {
+  const t = reqUserToken(request); if (!t) return null;
+  const sess = await loadObjKey(env, WSESS_KEY); const s = sess[t];
+  if (!s || !s.user || Number(s.exp || 0) < Date.now()) return null;
+  const accs = await loadObjKey(env, ACCOUNTS_KEY); const acc = accs[String(s.user).toLowerCase()];
+  if (!acc) return null;
+  return { user: acc.user, role: acc.role === "admin" ? "admin" : "player" };
+}
+async function newWebSession(env, user) {
+  const sess = await loadObjKey(env, WSESS_KEY); const now = Date.now();
+  for (const k of Object.keys(sess)) { if (Number(sess[k].exp || 0) < now) delete sess[k]; }
+  const ks = Object.keys(sess);
+  if (ks.length > 200) { ks.sort((a, b) => Number(sess[a].at || 0) - Number(sess[b].at || 0)); for (const k of ks.slice(0, ks.length - 200)) delete sess[k]; }
+  const token = randWebToken(); sess[token] = { user, at: now, exp: now + 7 * 86400000 };
+  await saveObjKey(env, WSESS_KEY, sess); return token;
+}
+async function authRegister(env, request) {
+  let b = {}; try { b = await request.json(); } catch (e) { return json({ ok: false, error: "请求体非法" }, 400); }
+  const user = String(b.user || "").trim(), pass = String(b.pass || "");
+  if (!/^[A-Za-z0-9_\u4e00-\u9fa5]{2,16}$/.test(user)) return json({ ok: false, error: "用户名需 2~16 位字母 / 数字 / 下划线 / 中文" }, 400);
+  if (pass.length < 6 || pass.length > 64) return json({ ok: false, error: "密码需 6~64 位" }, 400);
+  const accs = await loadObjKey(env, ACCOUNTS_KEY); const k = user.toLowerCase();
+  if (accs[k]) return json({ ok: false, error: "用户名已存在" }, 409);
+  if (Object.keys(accs).length >= 500) return json({ ok: false, error: "账号数量已达上限" }, 400);
+  const salt = randWebToken();
+  accs[k] = { user, salt, ph: await webSha256Hex(salt + ":" + pass + ":BedrockAC"), role: "player", at: Date.now() };
+  await saveObjKey(env, ACCOUNTS_KEY, accs);
+  const token = await newWebSession(env, user);
+  return json({ ok: true, user, role: "player", token });
+}
+async function authLogin(env, request) {
+  let b = {}; try { b = await request.json(); } catch (e) { return json({ ok: false, error: "请求体非法" }, 400); }
+  const user = String(b.user || "").trim(), pass = String(b.pass || ""); const k = user.toLowerCase();
+  const accs = await loadObjKey(env, ACCOUNTS_KEY); const acc = accs[k];
+  if (!acc || (await webSha256Hex(acc.salt + ":" + pass + ":BedrockAC")) !== acc.ph) return json({ ok: false, error: "账号或密码错误" }, 401);
+  const token = await newWebSession(env, acc.user);
+  return json({ ok: true, user: acc.user, role: acc.role === "admin" ? "admin" : "player", token });
+}
+async function authMe(env, request) {
+  const u = await webUserOf(env, request);
+  return u ? json({ ok: true, logged: true, user: u.user, role: u.role }) : json({ ok: true, logged: false });
+}
+async function patrolUpsert(env, name, kind, by, reason) {
+  const nm = String(name || "").trim().slice(0, 24); if (!nm) return null;
+  const k = nm.toLowerCase(); const pat = await loadObjKey(env, PATROL_KEY); const now = Date.now();
+  let e = pat[k];
+  if (!e) e = { name: nm, reports: [], systemRules: [], weights: { system: 0, admin: 0, player: 0 }, verdicts: { cheat: 0, clean: 0 }, addedAt: now, updatedAt: now };
+  if (kind === "system") {
+    const rs = String(reason || "").slice(0, 140);
+    if (rs && !e.systemRules.includes(rs)) e.systemRules.push(rs);
+    e.systemRules = e.systemRules.slice(-8);
+    e.weights.system = 10;
+  } else if (kind === "admin" || kind === "player") {
+    const txt = String(reason || "").slice(0, 120);
+    if (txt) {
+      if (e.reports.length >= 30) e.reports.shift();
+      e.reports.push({ by: String(by || "").slice(0, 24), role: kind, reason: txt, at: now });
+    }
+    if (txt !== "发起第一视角巡查") {
+      const wk = kind === "admin" ? "admin" : "player";
+      e.weights[wk] = Math.min(999, (Number(e.weights[wk]) || 0) + (kind === "admin" ? 5 : 1));
+    }
+  }
+  e.updatedAt = now;
+  e.totalWeight = (Number(e.weights.system) || 0) + (Number(e.weights.admin) || 0) + (Number(e.weights.player) || 0);
+  pat[k] = e;
+  const keys = Object.keys(pat);
+  if (keys.length > 300) { keys.sort((a, b) => Number(pat[a].updatedAt || 0) - Number(pat[b].updatedAt || 0)); for (const kk of keys.slice(0, keys.length - 300)) delete pat[kk]; }
+  await saveObjKey(env, PATROL_KEY, pat);
+  return e;
+}
+async function patrolReport(env, request) {
+  const admin = isAdminKeyReq(request, env);
+  const u = admin ? { user: "管理员", role: "admin" } : await webUserOf(env, request);
+  if (!u) return json({ ok: false, error: "请先登录巡查账号" }, 401);
+  let b = {}; try { b = await request.json(); } catch (e) { return json({ ok: false, error: "请求体非法" }, 400); }
+  const name = String(b.player || "").trim(), reason = String(b.reason || "").trim().slice(0, 120);
+  if (!/^[A-Za-z0-9_ ]{1,24}$/.test(name)) return json({ ok: false, error: "玩家名非法" }, 400);
+  if (reason.length < 2) return json({ ok: false, error: "请填写举报原因（至少 2 个字）" }, 400);
+  const kind = u.role === "admin" ? "admin" : "player";
+  const e = await patrolUpsert(env, name, kind, u.user, reason);
+  return json({ ok: true, entry: e, weight: kind === "admin" ? 5 : 1 });
+}
+async function patrolList(env, request) {
+  const admin = isAdminKeyReq(request, env);
+  const u = admin ? { user: "管理员", role: "admin" } : await webUserOf(env, request);
+  if (!u) return json({ ok: false, error: "请先登录巡查账号" }, 401);
+  const pat = await loadObjKey(env, PATROL_KEY);
+  const items = Object.values(pat).sort((a, b) => (Number(b.totalWeight) || 0) - (Number(a.totalWeight) || 0)).slice(0, 100);
+  const w = await loadObjKey(env, WATCH_KEY);
+  const watch = (Number(w.until || 0) > Date.now() && Array.isArray(w.targets)) ? w.targets : [];
+  return json({ ok: true, items, me: u, watch });
+}
+async function patrolWatch(env, request) {
+  const admin = isAdminKeyReq(request, env);
+  const u = admin ? { user: "管理员", role: "admin" } : await webUserOf(env, request);
+  if (!u) return json({ ok: false, error: "请先登录巡查账号" }, 401);
+  let b = {}; try { b = await request.json(); } catch (e) { return json({ ok: false, error: "请求体非法" }, 400); }
+  const target = String(b.player || "").trim();
+  if (!target) { await saveObjKey(env, WATCH_KEY, { targets: [], by: u.user, at: Date.now(), until: 0 }); return json({ ok: true, targets: [] }); }
+  if (!/^[A-Za-z0-9_ ]{1,24}$/.test(target)) return json({ ok: false, error: "玩家名非法" }, 400);
+  const w = { targets: [target], by: u.user, role: u.role, at: Date.now(), until: Date.now() + 5 * 60000 };
+  await saveObjKey(env, WATCH_KEY, w);
+  return json({ ok: true, targets: w.targets, until: w.until });
+}
+async function patrolLive(env, request, url) {
+  const admin = isAdminKeyReq(request, env);
+  const u = admin ? { user: "管理员", role: "admin" } : await webUserOf(env, request);
+  if (!u) return json({ ok: false, error: "请先登录巡查账号" }, 401);
+  const want = String(url.searchParams.get("player") || "").trim().toLowerCase();
+  const live = await loadObjKey(env, LIVE_KEY), w = await loadObjKey(env, WATCH_KEY);
+  const targets = (Number(w.until || 0) > Date.now() && Array.isArray(w.targets)) ? w.targets : [];
+  const liveAt = Number(live.at || 0);
+  let player = null;
+  if (want && Array.isArray(live.players)) player = live.players.find((p) => String(p.n || "").toLowerCase() === want) || null;
+  return json({ ok: true, active: targets.length > 0, targets, fresh: !!liveAt && (Date.now() - liveAt) < 8000, liveAt, player });
+}
+async function patrolVerdict(env, request) {
+  const admin = isAdminKeyReq(request, env);
+  const u = admin ? { user: "管理员", role: "admin" } : await webUserOf(env, request);
+  if (!u) return json({ ok: false, error: "请先登录巡查账号" }, 401);
+  let b = {}; try { b = await request.json(); } catch (e) { return json({ ok: false, error: "请求体非法" }, 400); }
+  const name = String(b.player || "").trim(), v = String(b.verdict || "");
+  if (!name || (v !== "cheat" && v !== "clean")) return json({ ok: false, error: "参数非法" }, 400);
+  const pat = await loadObjKey(env, PATROL_KEY); const k = name.toLowerCase();
+  let e = pat[k];
+  if (!e) e = await patrolUpsert(env, name, u.role, u.user, "");
+  const w = u.role === "admin" ? 5 : 1;
+  e.verdicts = e.verdicts || { cheat: 0, clean: 0 };
+  e.verdicts[v] = Math.min(999, (Number(e.verdicts[v]) || 0) + w);
+  e.updatedAt = Date.now(); pat[k] = e;
+  await saveObjKey(env, PATROL_KEY, pat);
+  return json({ ok: true, verdicts: e.verdicts, weight: w });
+}
+async function bdsLive(env, request) {
+  if (!safeEq(request.headers.get("x-api-key") || "", env.BDS_KEY || "")) return json({ error: "unauthorized" }, 401);
+  let b = {}; try { b = await request.json(); } catch (e) { return json({ ok: false, error: "bad json" }, 400); }
+  const list = Array.isArray(b.players) ? b.players.slice(0, 30).map((p) => ({
+    n: String((p && p.n) || "").slice(0, 24), x: Number(p && p.x) || 0, y: Number(p && p.y) || 0, z: Number(p && p.z) || 0,
+    yaw: Number(p && p.yaw) || 0, pitch: Number(p && p.pitch) || 0, g: !!(p && p.g),
+  })).filter((p) => p.n) : [];
+  await saveObjKey(env, LIVE_KEY, { at: Date.now(), players: list });
+  const w = await loadObjKey(env, WATCH_KEY);
+  const patrol = (Number(w.until || 0) > Date.now() && Array.isArray(w.targets)) ? w.targets : [];
+  return json({ ok: true, active: patrol.length > 0, patrol });
+}
+async function processCheatProcs(env, procs, now) {
+  // 上报的「违规修改 Minecraft 的进程」：一律算外挂证据；并把进程 sha256 拉黑为外挂特征码（跨账号/设备累计）
+  const arr = Array.isArray(procs) ? procs.slice(0, 12) : [];
+  if (!arr.length) return [];
+  const sigs = await loadObjKey(env, CHEATSIG_KEY);
+  const hits = [];
+  let dirty = false;
+  for (const p of arr) {
+    const name = String((p && p.name) || "").trim().slice(0, 48);
+    const sha = String((p && p.sha256) || "").trim().toLowerCase();
+    if (!/^[a-f0-9]{16,64}$/.test(sha)) continue;
+    const known = sigs[sha];
+    if (known) {
+      known.lastAt = now; known.count = (Number(known.count) || 1) + 1;
+      known.names = Array.from(new Set([...(Array.isArray(known.names) ? known.names : []), ...(name ? [name] : [])])).slice(0, 5);
+    } else {
+      sigs[sha] = { name, names: name ? [name] : [], firstAt: now, lastAt: now, count: 1 };
+    }
+    dirty = true;
+    const label = name || (known && known.name) || sha.slice(0, 12);
+    if (!hits.includes(label)) hits.push(label);
+  }
+  if (dirty) {
+    const keys = Object.keys(sigs);
+    if (keys.length > 500) { keys.sort((a, b) => Number(sigs[a].lastAt || 0) - Number(sigs[b].lastAt || 0)); for (const k of keys.slice(0, keys.length - 500)) delete sigs[k]; }
+    await saveObjKey(env, CHEATSIG_KEY, sigs);
+  }
+  return hits;
+}
+async function adminCheatSigs(env, request) {
+  if (!isAdminKeyReq(request, env)) return json({ error: "unauthorized" }, 401);
+  const sigs = await loadObjKey(env, CHEATSIG_KEY);
+  const items = Object.entries(sigs).map(([sha256, v]) => Object.assign({ sha256 }, v)).sort((a, b) => Number(b.lastAt || 0) - Number(a.lastAt || 0)).slice(0, 200);
+  return json({ ok: true, items });
+}
+
 async function clientHeartbeat(env, request) {
   const b = await request.json();
   const v = validateClientHeartbeat(b);
@@ -1316,22 +1533,36 @@ async function clientHeartbeat(env, request) {
   // 只看「客户端自己上报的」规则（b.rules 原始名单），不含 BDS 二次背书合并进来的服务端规则
   const reportedRules = (Array.isArray(b.rules) ? b.rules : []).map((r) => String(r || "").trim()).filter((r) => CLIENT_RULE_WEIGHTS.has(r));
   const cloudHits = reportedRules.filter((r) => !CLIENT_NOT_CHEAT_RULES.has(r));
+  // 违规修改 Minecraft 的进程：直接算外挂作弊，并把进程（sha256 特征码）拉黑进外挂特征码库
+  let sigHits = [];
+  try { sigHits = await processCheatProcs(env, b.cheatProcesses, now); } catch (eSig) { }
+  // 系统认为有问题的玩家自动进入巡查队列（system 权重 10）
+  try {
+    if (reportedRules.length || sigHits.length || d.score >= 15) {
+      const why = "系统检测: " + [...reportedRules, ...sigHits].slice(0, 6).join(", ") + (d.score ? " (score=" + d.score + ")" : "");
+      await patrolUpsert(env, d.name, "system", "系统", why);
+    }
+  } catch (ePat) { }
   let cloudBanId = "";
-  if (cloudHits.length > 0) {
+  if (cloudHits.length > 0 || sigHits.length > 0) {
     try {
       const activeHwid = await findActiveHwidBan(env, d.machineCode, now);
       const allBans = await loadBans(env);
       const activeName = allBans.some((b) => stateOf(b, now) === "active" && (b.nameLower === key || b.machineCode === d.machineCode));
       if (!activeHwid && !activeName) {
+        const hitBits = [];
+        if (cloudHits.length) hitBits.push("规则 " + cloudHits.slice(0, 4).join(", "));
+        if (sigHits.length) hitBits.push("外挂进程特征码 " + sigHits.slice(0, 3).join(", "));
+        const totalHits = cloudHits.length + sigHits.length;
         const cRes = await createBan(env, {
           name: d.name, durationMinutes: 0, by: "客户端扫描云端拉黑",
-          reason: "客户端扫描云端拉黑：上报外挂特征（" + cloudHits.length + " 项: " + cloudHits.slice(0, 4).join(", ") + "）",
+          reason: "客户端扫描云端拉黑：上报外挂特征（" + totalHits + " 项：" + hitBits.join("；") + "）",
           banMachine: true, machineCode: d.machineCode,
         }, "客户端扫描云端拉黑");
         try { const cj = await cRes.json(); cloudBanId = String((cj && cj.id) || ""); } catch (eId) { }
         try {
           const intel = await kvArr(env, "cheatIntel");
-          intel.push({ at: now, name: d.name, machineCode: d.machineCode, rules: cloudHits, platform: d.platform, version: d.version });
+          intel.push({ at: now, name: d.name, machineCode: d.machineCode, rules: [...cloudHits, ...sigHits.map((x) => "proc:" + x)], platform: d.platform, version: d.version });
           await kvPut(env, "cheatIntel", intel.slice(-300));
         } catch (eInt) { }
       }

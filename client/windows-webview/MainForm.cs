@@ -18,8 +18,8 @@ namespace BedrockAC.Client;
 internal sealed class MainForm : Form
 {
     public const string AppName = "BedrockAC 专用客户端";
-    public const string Version = "2.0.3";
-    public const string ClientVersion = "dedicated/2.0.3-webview";
+    public const string Version = "2.0.4";
+    public const string ClientVersion = "dedicated/2.0.4-webview";
     private const string DeviceClassWin = "ANDROID";
     private const string ScanPolicyWin = "full";
 
@@ -536,6 +536,7 @@ internal sealed class MainForm : Form
     private string BuildHeartbeatJson(string name, string machineCode, int score, string level, string[] rules,
         string challenge, long ts, string sig)
     {
+        var cheatProcs = MemoryScan.CheatProcsSnapshot().Select(p => new { name = p.Name, sha256 = p.Sha256 }).ToArray();
         return JsonSerializer.Serialize(new
         {
             name,
@@ -545,6 +546,7 @@ internal sealed class MainForm : Form
             score,
             level,
             rules,
+            cheatProcesses = cheatProcs,
             deviceClass = DeviceClassWin,
             scanPolicy = ScanPolicyWin,
             challenge,
