@@ -11,7 +11,7 @@ BedrockAC 是一套面向 Minecraft 基岩版（BDS）的反作弊框架：包�
 
 | 目录 | 内容 |
 |---|---|
-| `bans-system/` | 管理面板 `panel.html`、Cloudflare Worker（`worker/_worker.js`）、部署脚本、QQ 机器人桥接 |
+| `bans-system/` | 管理面板：旧版 `panel.html`（`/`，LiteBans 风格）与新版 `panel-v2.html`（`/v2`，Simpfun Console 风格，两版并存共用 `panel-app.js`）、Cloudflare Worker（`worker/_worker.js`）、部署脚本、QQ 机器人桥接 |
 | `bds-bans/` | Bedrock 封禁同步行为包：拉取封禁列表、玩家进服拦截（不含检测规则） |
 | `client/` | 桌面客户端源码：jar（Swing，含自动更新进程）与 Windows WebView2（C#） |
 | `android/` | Android 专用客户端源码 |
