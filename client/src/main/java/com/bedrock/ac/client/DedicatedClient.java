@@ -50,7 +50,7 @@ import java.util.concurrent.TimeUnit;
 public final class DedicatedClient extends JFrame {
 
     private static final String APP_NAME = "BedrockAC 专用客户端";
-    private static final String VERSION = "1.0.7";
+    private static final String VERSION = "1.0.8";
 
     private static final Color BG = new Color(15, 23, 42);
     private static final Color CARD = new Color(22, 31, 49);
@@ -577,6 +577,7 @@ public final class DedicatedClient extends JFrame {
         heartbeatBusy = false;
         executor.execute(this::sendHeartbeat);
         executor.scheduleWithFixedDelay(this::sendHeartbeat, 300, 300, TimeUnit.SECONDS);
+        executor.scheduleWithFixedDelay(this::refreshScanQuiet, 20, 20, TimeUnit.SECONDS);
     }
 
     private void stopProtection(boolean goOffline) {
@@ -709,6 +710,21 @@ public final class DedicatedClient extends JFrame {
             }
         } catch (Exception e) { log("获取挑战异常：" + e.getMessage()); }
         return "";
+    }
+
+    /** 保护期间每 20 秒复扫一次本机环境与内存（含自保护），捕获扫描之后才出现的注入/修改。 */
+    private void refreshScanQuiet() {
+        if (!protecting) return;
+        try {
+            Report fresh = SelfGuard.apply(new DesktopClientPlugin(AcConfig.defaults(), null).scan(), AcConfig.defaults());
+            if (fresh == null) return;
+            Report prev = lastReport;
+            lastReport = fresh;
+            int n = fresh.evidence().size();
+            boolean changed = prev == null || prev.score() != fresh.score() || prev.evidence().size() != fresh.evidence().size();
+            SwingUtilities.invokeLater(() -> scanLabel.setText("本机环境：score=" + fresh.score() + " · level=" + fresh.level() + " · 命中 " + n + " 项"));
+            if (changed && n > 0) log("内存/环境复扫：score=" + fresh.score() + " level=" + fresh.level() + " 命中 " + n + " 项");
+        } catch (Throwable ignored) { }
     }
 
     private void sendHeartbeat() {

@@ -18,8 +18,8 @@ namespace BedrockAC.Client;
 internal sealed class MainForm : Form
 {
     public const string AppName = "BedrockAC 专用客户端";
-    public const string Version = "2.0.2";
-    public const string ClientVersion = "dedicated/2.0.2-webview";
+    public const string Version = "2.0.3";
+    public const string ClientVersion = "dedicated/2.0.3-webview";
     private const string DeviceClassWin = "ANDROID";
     private const string ScanPolicyWin = "full";
 
@@ -464,6 +464,7 @@ internal sealed class MainForm : Form
         var cts = new CancellationTokenSource();
         _loopCts = cts;
         _loopTask = Task.Run(() => HeartbeatLoopAsync(cts.Token));
+        _ = Task.Run(() => MemoryRescanLoopAsync(cts.Token));
     }
 
     private void StopProtection(bool goOffline)
@@ -486,6 +487,29 @@ internal sealed class MainForm : Form
         var cts = _loopCts;
         _loopCts = null;
         try { cts?.Cancel(); } catch { }
+    }
+
+    /// <summary>保护期间周期复扫 Minecraft 进程内存（20 秒一次）：捕获扫描之后才出现的注入 / 改内存行为。</summary>
+    private async Task MemoryRescanLoopAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested && _protecting)
+        {
+            try { await Task.Delay(TimeSpan.FromSeconds(20), ct); }
+            catch (OperationCanceledException) { break; }
+            if (ct.IsCancellationRequested || !_protecting) break;
+            try
+            {
+                var hits = await Task.Run(() => MemoryScan.Scan());
+                var cur = _scan;
+                if (cur != null && DesktopScanner.MergeMemoryHits(cur, hits))
+                {
+                    Log("内存复扫发现新命中：score=" + cur.Score + " level=" + cur.Level + " 命中 " + cur.Items.Count + " 项");
+                    SendScan();
+                    SendState();
+                }
+            }
+            catch { }
+        }
     }
 
     private async Task HeartbeatLoopAsync(CancellationToken ct)

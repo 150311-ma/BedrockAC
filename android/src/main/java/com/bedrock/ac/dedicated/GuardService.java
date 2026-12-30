@@ -443,6 +443,18 @@ public final class GuardService extends Service {
             com.bedrock.ac.client.AndroidProbe probeSvc = new com.bedrock.ac.client.AndroidProbe(ctx);
             String mc = probeSvc.machineCode();
             String devCls = probeSvc.harmonyClass();
+            // 每次心跳前复扫一次（含内存扫描与自保护），捕获保护期间新出现的注入/修改
+            try {
+                com.bedrock.ac.Report rr = com.bedrock.ac.client.BedrockAcClient.scan();
+                if (rr != null) {
+                    StringBuilder rb = new StringBuilder();
+                    for (com.bedrock.ac.Report.Evidence ev : rr.evidence()) {
+                        if (rb.length() > 0) rb.append(',');
+                        if (rb.length() < 200) rb.append(ev.rule);
+                    }
+                    prefs.edit().putInt("scanScore", rr.score()).putString("scanLevel", rr.level()).putString("scanRules", rb.toString()).apply();
+                }
+            } catch (Throwable ignored) { }
             String sec = readSecret(mc);
             if (sec == null) sec = "";
             if (sec.isEmpty()) {

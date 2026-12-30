@@ -124,7 +124,7 @@ def main():
             except Exception as e:
                 print(f"FAIL jar {ch}: {e}")
                 sys.exit(1)
-        desktop = {"windows": "2.0.2", "jar": jv}
+        desktop = {"windows": "2.0.3", "jar": jv}
         for plat, dver in desktop.items():
             for ch in ("personal", "server", "public"):
                 body = json.dumps({"platform": plat, "channel": ch, "version": dver, "notes": a.notes}).encode("utf-8")

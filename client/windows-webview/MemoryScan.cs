@@ -21,6 +21,13 @@ internal static class MemoryScan
     private const uint PAGE_GUARD = 0x100;
     private const uint PAGE_NOACCESS = 0x01;
     private const uint TH32CS_SNAPMODULE = 0x00000008;
+    private const uint TH32CS_SNAPTHREAD = 0x00000004;
+    private const uint THREAD_QUERY_INFORMATION = 0x0040;
+    private const uint PROCESS_DUP_HANDLE = 0x0040;
+    private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+    private const uint DUPLICATE_SAME_ACCESS = 0x00000002;
+    private const int THREAD_QUERY_WIN32_START_ADDRESS = 9;
+    private const int SYSTEM_EXTENDED_HANDLE_INFORMATION = 64;
     private const uint TH32CS_SNAPMODULE32 = 0x00000010;
 
     private const int MAX_REGIONS = 4096;
@@ -73,6 +80,18 @@ internal static class MemoryScan
         public uint __alignment2;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct THREADENTRY32
+    {
+        public uint dwSize;
+        public uint cntUsage;
+        public uint th32ThreadID;
+        public uint th32OwnerProcessID;
+        public int tpBasePri;
+        public int tpDeltaPri;
+        public uint dwFlags;
+    }
+
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct MODULEENTRY32
     {
@@ -101,6 +120,33 @@ internal static class MemoryScan
     private static extern bool ReadProcessMemory(IntPtr hProcess, IntPtr lpBaseAddress, [Out] byte[] lpBuffer, UIntPtr nSize, out UIntPtr lpNumberOfBytesRead);
 
     [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool Thread32First(IntPtr hSnapshot, ref THREADENTRY32 lpte);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool Thread32Next(IntPtr hSnapshot, ref THREADENTRY32 lpte);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenThread(uint dwDesiredAccess, bool bInheritHandle, uint dwThreadId);
+
+    [DllImport("ntdll.dll")]
+    private static extern int NtQueryInformationThread(IntPtr threadHandle, int cls, out IntPtr info, int infoLength, out uint returnLength);
+
+    [DllImport("ntdll.dll")]
+    private static extern int NtQuerySystemInformation(int cls, IntPtr buffer, uint bufferLength, out uint returnLength);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool CheckRemoteDebuggerPresent(IntPtr hProcess, out bool pbDebuggerPresent);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetProcessId(IntPtr hProcess);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentProcess();
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool DuplicateHandle(IntPtr hSourceProcess, IntPtr hSource, IntPtr hTargetProcess, out IntPtr hTarget, uint dwDesiredAccess, bool bInheritHandle, uint dwOptions);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
     private static extern IntPtr CreateToolhelp32Snapshot(uint dwFlags, uint th32ProcessID);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -118,6 +164,10 @@ internal static class MemoryScan
         public long RwxBytes;
         public int RwxCount;
         public string ProcessName = "";
+        public bool McDebugged;
+        public readonly List<string> ForeignThreads = new();
+        public readonly List<string> ModifierProcs = new();
+        public readonly List<int> TargetPids = new();
     }
 
     internal static List<DesktopScanner.Hit> Scan()
@@ -143,9 +193,13 @@ internal static class MemoryScan
             }
             foreach (var p in targets)
             {
-                try { ScanProcess(p, acc); }
+                try { acc.TargetPids.Add(p.Id); ScanProcess(p, acc); }
                 catch { }
                 finally { try { p.Dispose(); } catch { } }
+            }
+            if (acc.TargetPids.Count > 0)
+            {
+                try { FindModifierProcesses(acc.TargetPids, acc); } catch { }
             }
         }
         catch { /* 内存扫描失败绝不拖垮客户端 */ }
@@ -163,6 +217,15 @@ internal static class MemoryScan
         if (acc.RwxBytes >= 256 * 1024)
             hits.Add(new DesktopScanner.Hit("mem.exec", 50,
                 $"{acc.ProcessName} 存在私有 RWX 可写可执行内存 {acc.RwxCount} 段 / {acc.RwxBytes / 1024} KB"));
+        if (acc.McDebugged)
+            hits.Add(new DesktopScanner.Hit("dbg.api", 35,
+                $"{acc.ProcessName} 进程被调试器附加（CheckRemoteDebuggerPresent）"));
+        if (acc.ForeignThreads.Count > 0)
+            hits.Add(new DesktopScanner.Hit("mem.exec", 50,
+                $"{acc.ProcessName} 存在模块外起始地址的线程（远程线程注入）: " + string.Join(", ", acc.ForeignThreads.Take(4))));
+        if (acc.ModifierProcs.Count > 0)
+            hits.Add(new DesktopScanner.Hit("desk.tool", 40,
+                "发现进程持有对 Minecraft 的写/注入权限句柄: " + string.Join(", ", acc.ModifierProcs.Take(4))));
         return hits;
     }
 
@@ -174,6 +237,7 @@ internal static class MemoryScan
         if (h == IntPtr.Zero) return;
         try
         {
+            var moduleRanges = new List<(ulong Base, ulong End)>();
             // 1) 已加载模块：临时目录/下载目录/公开目录 或 作弊/注入/hook 模块名 或 非系统目录代理 DLL
             try
             {
@@ -191,6 +255,12 @@ internal static class MemoryScan
                                 if (++modGuard > 4096) break;
                                 string path = (me.szExePath ?? "").Trim();
                                 string name = (me.szModule ?? "").Trim();
+                                try
+                                {
+                                    ulong mb = (ulong)me.modBaseAddr.ToInt64();
+                                    if (mb != 0 && me.modBaseSize > 0) moduleRanges.Add((mb, mb + me.modBaseSize));
+                                }
+                                catch { }
                                 if (path.Length == 0) continue;
                                 string low = path.ToLowerInvariant();
                                 string fn = name.ToLowerInvariant();
@@ -217,6 +287,19 @@ internal static class MemoryScan
                 }
             }
             catch { }
+
+            // 1.5) Minecraft 被调试器附加？
+            try
+            {
+                if (CheckRemoteDebuggerPresent(h, out bool dbgAttached) && dbgAttached) acc.McDebugged = true;
+            }
+            catch { }
+
+            // 1.6) 远程线程注入：线程起始地址不在任何已加载模块范围内（CreateRemoteThread / shellcode）
+            if (moduleRanges.Count > 0)
+            {
+                try { ScanForeignThreads(pid, moduleRanges, acc); } catch { }
+            }
 
             // 2) 虚拟内存区域：统计私有 RWX，扫描私有可执行页内容
             ulong addr = 0;
@@ -269,6 +352,152 @@ internal static class MemoryScan
             }
         }
         finally { CloseHandle(h); }
+    }
+
+    private static void ScanForeignThreads(int pid, List<(ulong Base, ulong End)> ranges, Acc acc)
+    {
+        IntPtr snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        if (snap == IntPtr.Zero || snap == new IntPtr(-1)) return;
+        try
+        {
+            var te = new THREADENTRY32 { dwSize = (uint)Marshal.SizeOf<THREADENTRY32>() };
+            int guard = 0;
+            if (Thread32First(snap, ref te))
+            {
+                do
+                {
+                    if (++guard > 8192) break;
+                    if (te.th32OwnerProcessID != (uint)pid) continue;
+                    IntPtr ht = OpenThread(THREAD_QUERY_INFORMATION, false, te.th32ThreadID);
+                    if (ht == IntPtr.Zero) continue;
+                    try
+                    {
+                        if (NtQueryInformationThread(ht, THREAD_QUERY_WIN32_START_ADDRESS, out IntPtr start, IntPtr.Size, out _) == 0)
+                        {
+                            ulong a = (ulong)start.ToInt64();
+                            if (!IsAddrInAnyModule(a, ranges) && acc.ForeignThreads.Count < 6)
+                                acc.ForeignThreads.Add($"tid={te.th32ThreadID}@0x{a:x}");
+                        }
+                    }
+                    catch { }
+                    finally { CloseHandle(ht); }
+                } while (Thread32Next(snap, ref te));
+            }
+        }
+        finally { CloseHandle(snap); }
+    }
+
+    /// <summary>纯函数：地址是否落在已加载模块范围内（0 视为未知，不算模块外）。</summary>
+    internal static bool IsAddrInAnyModule(ulong addr, List<(ulong Base, ulong End)> ranges)
+    {
+        if (addr == 0) return true;
+        if (ranges == null) return true;
+        foreach (var (b, e) in ranges)
+        {
+            if (addr >= b && addr < e) return true;
+        }
+        return false;
+    }
+
+    /// <summary>纯函数：持有 Minecraft 写/注入权限句柄的进程路径是否可疑（排除系统目录与 Program Files，避免误报杀软/显卡/录屏）。</summary>
+    internal static bool IsSuspiciousModifierPath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        string p = path.ToLowerInvariant();
+        if (p.StartsWith(@"c://windows//")) return false;
+        if (p.StartsWith(@"c://program files//")) return false;
+        if (p.StartsWith(@"c://program files (x86)//")) return false;
+        return true;
+    }
+
+    /// <summary>枚举系统句柄：找出对目标（Minecraft）进程持有 VM_WRITE + VM_OPERATION 权限的进程（修改/注入/调试器）。</summary>
+    private static void FindModifierProcesses(List<int> targetPids, Acc acc)
+    {
+        var targets = new HashSet<uint>(targetPids.Select(x => (uint)x));
+        int size = 1 << 20;
+        IntPtr buf = Marshal.AllocHGlobal(size);
+        IntPtr self = GetCurrentProcess();
+        try
+        {
+            bool ok = false;
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                int st = NtQuerySystemInformation(SYSTEM_EXTENDED_HANDLE_INFORMATION, buf, (uint)size, out uint need);
+                if (st == 0) { ok = true; break; }
+                if (st == unchecked((int)0xC0000004) && need > (uint)size && need <= 64 * 1024 * 1024)
+                {
+                    Marshal.FreeHGlobal(buf);
+                    size = (int)Math.Min((long)need + (1 << 16), 64L * 1024 * 1024);
+                    buf = Marshal.AllocHGlobal(size);
+                    continue;
+                }
+                break;
+            }
+            if (!ok) return;
+            long count = Marshal.ReadInt64(buf, 0);
+            IntPtr p = IntPtr.Add(buf, 16);
+            const int entrySize = 40;
+            var checkedOwners = new HashSet<int>();
+            var dupCache = new Dictionary<int, IntPtr>();
+            try
+            {
+                for (long i = 0; i < count && i < 600000; i++, p = IntPtr.Add(p, entrySize))
+                {
+                    long ownerPid = Marshal.ReadInt64(p, 8);
+                    long handleVal = Marshal.ReadInt64(p, 16);
+                    uint access = (uint)Marshal.ReadInt32(p, 24);
+                    if (ownerPid <= 4 || ownerPid == Environment.ProcessId || handleVal == 0) continue;
+                    if ((access & 0x0028) != 0x0028) continue; // PROCESS_VM_OPERATION(0x08) + PROCESS_VM_WRITE(0x20)
+                    if (acc.ModifierProcs.Count >= 6) break;
+                    int opid = (int)ownerPid;
+                    if (!dupCache.TryGetValue(opid, out IntPtr hOwner))
+                    {
+                        hOwner = OpenProcess(PROCESS_DUP_HANDLE, false, opid);
+                        dupCache[opid] = hOwner;
+                    }
+                    if (hOwner == IntPtr.Zero) continue;
+                    if (!DuplicateHandle(hOwner, new IntPtr(handleVal), self, out IntPtr dup, 0, false, DUPLICATE_SAME_ACCESS)) continue;
+                    try
+                    {
+                        uint tpid = GetProcessId(dup);
+                        if (!targets.Contains(tpid)) continue;
+                    }
+                    finally { CloseHandle(dup); }
+                    if (checkedOwners.Contains(opid)) continue;
+                    checkedOwners.Add(opid);
+                    string name = "", path = "";
+                    try
+                    {
+                        using var owner = Process.GetProcessById(opid);
+                        name = owner.ProcessName ?? "";
+                        try { path = owner.MainModule?.FileName ?? ""; } catch { path = ""; }
+                    }
+                    catch { }
+                    if (name.Length == 0) continue;
+                    string lowName = name.ToLowerInvariant();
+                    if (lowName.Contains("minecraft") || lowName.Contains("bedrock") || lowName == "javaw" || lowName == "java") continue;
+                    bool toolName = ModuleNameTokens.Any(t => lowName.Contains(t)) || ToolNames.Any(t => lowName.Contains(t));
+                    if (toolName || IsSuspiciousModifierPath(path))
+                    {
+                        string shown = path.Length > 0 ? $"{name} ({CropPath(path)})" : name;
+                        acc.ModifierProcs.Add(shown);
+                    }
+                }
+            }
+            finally
+            {
+                foreach (var kv in dupCache) { if (kv.Value != IntPtr.Zero) CloseHandle(kv.Value); }
+            }
+        }
+        finally { Marshal.FreeHGlobal(buf); }
+    }
+
+    private static readonly string[] ToolNames = { "cheatengine", "cheat", "inject", "dllinject", "extrem", "processhacker", "x64dbg", "x32dbg", "frida", "artmoney", "scylla", "horion", "ambrosial", "lunahack", "packetlogger", "megadumper" };
+
+    private static string CropPath(string path)
+    {
+        string p = path ?? "";
+        return p.Length > 72 ? "…" + p[^71..] : p;
     }
 
     /// <summary>纯函数：扫描一段内存字节，返回 ELF 头与命中的 hook/外挂特征（ASCII + UTF-16LE，忽略大小写）。</summary>
@@ -326,6 +555,15 @@ internal static class MemoryScan
             byte[] b3 = Encoding.ASCII.GetBytes("normal compiled code hello world, no signatures here");
             ScanBuffer(b3, b3.Length, out bool e3, out List<string> t3);
             if (e3 || t3.Count != 0) return false;
+            // 远程线程判定：模块范围内正常、模块外为 0（含 0 地址视为未知不报）
+            var ranges = new List<(ulong, ulong)> { (0x140000000UL, 0x140100000UL), (0x7FFB00000000UL, 0x7FFB00100000UL) };
+            if (!IsAddrInAnyModule(0x140012345UL, ranges)) return false;
+            if (IsAddrInAnyModule(0x0000000001234000UL, ranges)) return false;
+            if (!IsAddrInAnyModule(0UL, ranges)) return false;
+            // 注入器进程路径判定：系统目录/Program Files 不算可疑，临时目录/用户目录算可疑
+            if (IsSuspiciousModifierPath(@"C://Windows//System32//vmtoolsd.exe")) return false;
+            if (IsSuspiciousModifierPath(@"C://Program Files//NVIDIA Corporation//nvinject.exe")) return false;
+            if (!IsSuspiciousModifierPath(@"C://Users//steve//AppData//Local//Temp//injector.exe")) return false;
             return true;
         }
         catch { return false; }

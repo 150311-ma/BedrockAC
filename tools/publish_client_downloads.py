@@ -109,7 +109,15 @@ def main():
             if not unchanged:
                 for i in range(chunks):
                     part = data[i * CHUNK:(i + 1) * CHUNK]
-                    st, raw = api(token, acc, "PUT", kv, f"dl:{ch_id}:{fid}:{i}", part)
+                    st, raw = 0, ""
+                    for attempt in range(4):
+                        try:
+                            st, raw = api(token, acc, "PUT", kv, f"dl:{ch_id}:{fid}:{i}", part)
+                        except Exception as e:  # 网络抖动 / 远端强制断开：退避重试
+                            st, raw = 0, str(e)
+                        if st == 200:
+                            break
+                        time.sleep(2 + attempt * 2)
                     if st != 200:
                         sys.exit(f"上传失败 {ch_id}/{fid} 块 {i}: HTTP {st} {raw[:200]}")
                 # 清理旧的多余分块

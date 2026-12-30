@@ -171,9 +171,36 @@ internal static class DesktopScanner
         if (r == null || string.IsNullOrEmpty(rule)) return;
         if (r.Items.Any(i => i.Rule == rule)) return;
         r.Items.Add(new Hit(rule, weight, detail));
+        Recalc(r);
+    }
+
+    public static void Recalc(ScanResult r)
+    {
+        if (r == null) return;
         r.Score = Math.Min(100, r.Items.Sum(i => i.Weight));
         r.Level = r.Score >= 70 ? "block" : r.Score >= 40 ? "review" : r.Score >= 15 ? "notice" : "clean";
         r.SummaryText = BuildSummary(r);
+    }
+
+    /// <summary>保护期间的周期内存复扫：用最新的内存类命中替换旧的内存类命中（mem.*），有变化返回 true。</summary>
+    public static bool MergeMemoryHits(ScanResult r, List<Hit> memHits)
+    {
+        if (r == null) return false;
+        var owned = new[] { "mem.elf", "mem.hook", "mem.hidden", "mem.exec" };
+        var before = r.Items.Where(i => owned.Contains(i.Rule)).Select(i => i.Rule + "|" + i.Weight + "|" + i.Detail).ToList();
+        r.Items.RemoveAll(i => owned.Contains(i.Rule));
+        if (memHits != null)
+        {
+            foreach (var h in memHits)
+            {
+                if (h == null || owned.Contains(h.Rule) == false) continue;
+                if (!r.Items.Any(i => i.Rule == h.Rule && i.Detail == h.Detail)) r.Items.Add(h);
+            }
+        }
+        var after = r.Items.Where(i => owned.Contains(i.Rule)).Select(i => i.Rule + "|" + i.Weight + "|" + i.Detail).ToList();
+        if (before.SequenceEqual(after)) return false;
+        Recalc(r);
+        return true;
     }
 
     /// <summary>内存特征引擎自检（selftest 用）：合成 ELF/特征串/UTF-16LE/普通文本必须符合预期。</summary>
