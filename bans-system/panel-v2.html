@@ -631,6 +631,16 @@ html[data-theme="dark"] .hero-badge{color:var(--sf-primary-400)}
         <div class="muted" id="ptQueueEmpty" style="display:none;text-align:center;padding:10px;">暂无巡查对象</div>
       </div>
     </div>
+    <div class="panel adminOnly hide" id="ptClientReviewPanel">
+      <div class="panel-head between"><span>客户端上报审核（违规修改 Minecraft 的进程 / 句柄类 desk.tool：不自动封禁，必须管理员审核后决定）</span><button class="btn btn-default btn-sm" id="ptCrRefresh" type="button">刷新</button></div>
+      <div class="panel-body">
+        <div class="tbl-wrap"><table class="table">
+          <thead><tr><th style="width:150px;">时间</th><th style="width:200px;">玩家 / 机器码</th><th>上报内容（规则 + 进程名 + SHA-256）</th><th style="width:96px;">状态</th><th style="width:240px;">审核操作</th></tr></thead>
+          <tbody id="ptCrRows"></tbody>
+        </table></div>
+        <div class="muted" id="ptCrEmpty" style="display:none;text-align:center;padding:10px;">暂无待审核的客户端上报</div>
+      </div>
+    </div>
     <div class="panel adminOnly hide" id="ptReviewPanel">
       <div class="panel-head between"><span>巡查复核列表（管理员）：观看巡查 MP4 后判断违规是否成立</span><button class="btn btn-default btn-sm" id="ptReviewRefresh" type="button">刷新复核列表</button></div>
       <div class="panel-body">

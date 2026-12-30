@@ -146,6 +146,8 @@ export default {
     if (path === "/api/patrol/review/decide" && method === "POST") return await patrolReviewDecide(env, request);
     if (path === "/api/bds/live" && method === "POST") return await bdsLive(env, request);
     if (path === "/api/admin/cheatsigs" && method === "GET") return await adminCheatSigs(env, request);
+    if (path === "/api/admin/client-reviews" && method === "GET") return await adminClientReviews(env, request);
+    if (path === "/api/admin/client-reviews/decide" && method === "POST") return await adminClientReviewDecide(env, request);
     if (path === "/api/admin/cheatsigs/remove" && method === "POST") return await adminCheatSigRemove(env, request);
     if (path === "/api/status") {
       const list = await loadBans(env);
@@ -1717,36 +1719,90 @@ function isBenignProcName(name) {
   if (!n) return false;
   return BENIGN_PROC_TOKENS.some((t) => n.includes(t));
 }
-async function processCheatProcs(env, procs, now) {
-  // 上报的「违规修改 Minecraft 的进程」：一律算外挂证据；并把进程 sha256 拉黑为外挂特征码（跨账号/设备累计）
-  const arr = Array.isArray(procs) ? procs.slice(0, 12) : [];
-  if (!arr.length) return [];
-  const sigs = await loadObjKey(env, CHEATSIG_KEY);
-  const hits = [];
-  let dirty = false;
-  for (const p of arr) {
-    const name = String((p && p.name) || "").trim().slice(0, 48);
-    const sha = String((p && p.sha256) || "").trim().toLowerCase();
-    if (!/^[a-f0-9]{16,64}$/.test(sha)) continue;
-    if (name && isBenignProcName(name)) continue; // 合法叠层/外设/显卡/OEM 软件永不拉黑为外挂特征码
-    const known = sigs[sha];
-    if (known) {
-      known.lastAt = now; known.count = (Number(known.count) || 1) + 1;
-      known.names = Array.from(new Set([...(Array.isArray(known.names) ? known.names : []), ...(name ? [name] : [])])).slice(0, 5);
-    } else {
-      sigs[sha] = { name, names: name ? [name] : [], firstAt: now, lastAt: now, count: 1 };
-    }
-    dirty = true;
-    const label = name || (known && known.name) || sha.slice(0, 12);
-    if (!hits.includes(label)) hits.push(label);
-  }
-  if (dirty) {
-    const keys = Object.keys(sigs);
-    if (keys.length > 500) { keys.sort((a, b) => Number(sigs[a].lastAt || 0) - Number(sigs[b].lastAt || 0)); for (const k of keys.slice(0, keys.length - 500)) delete sigs[k]; }
-    await saveObjKey(env, CHEATSIG_KEY, sigs);
-  }
-  return hits;
+const CLIENT_REVIEW_KEY = "clientReviews";
+
+/** 管理员已忽略的合法进程 -> 后续不再重复送审（存 ignoredProcs，键为进程名小写） */
+async function addIgnoredProcNames(env, names) {
+  const store = await loadObjKey(env, "ignoredProcs");
+  const now = Date.now();
+  for (const n of (names || [])) { const k = String(n || "").trim().toLowerCase().slice(0, 64); if (k) store[k] = now; }
+  const keys = Object.keys(store);
+  if (keys.length > 500) { keys.sort((a, b) => Number(store[a] || 0) - Number(store[b] || 0)); for (const k of keys.slice(0, keys.length - 500)) delete store[k]; }
+  await saveObjKey(env, "ignoredProcs", store);
 }
+
+/** 客户端上报的「违规修改 Minecraft 的进程」进入管理员审核队列（同一玩家+机器码合并为一张待审核单）。 */
+async function upsertClientReview(env, d, procs, rules, now) {
+  const store = await loadObjKey(env, CLIENT_REVIEW_KEY);
+  const kl = String(d.name || "").toLowerCase(), mc = String(d.machineCode || "");
+  let item = Object.values(store).find((x) => x && x.status === "pending" && x.playerLower === kl && x.machineCode === mc);
+  if (!item) {
+    const id = "cr" + now.toString(36) + "-" + Math.random().toString(36).slice(2, 6);
+    item = { id, player: d.name, playerLower: kl, machineCode: mc, platform: d.platform || "Unknown", version: d.version || "", rules: [], processes: [], status: "pending", createdAt: now, updatedAt: now, count: 0, decidedAt: 0, decidedBy: "", decision: "", banId: "" };
+    store[id] = item;
+  }
+  item.count = (Number(item.count) || 0) + 1;
+  item.updatedAt = now;
+  item.rules = Array.from(new Set([...(item.rules || []), ...(rules || [])])).slice(0, 12);
+  for (const p of (procs || [])) {
+    const name = String((p && p.name) || "").trim().slice(0, 64);
+    const sha = String((p && p.sha256) || "").trim().toLowerCase();
+    if (!name && !sha) continue;
+    if (!item.processes.some((x) => x.name === name && x.sha256 === sha)) item.processes.push({ name, sha256: sha });
+  }
+  item.processes = item.processes.slice(0, 12);
+  store[item.id] = item;
+  const ks = Object.keys(store);
+  if (ks.length > 200) { ks.sort((a, b) => Number(store[a].updatedAt || 0) - Number(store[b].updatedAt || 0)); for (const kk of ks.slice(0, ks.length - 200)) delete store[kk]; }
+  await saveObjKey(env, CLIENT_REVIEW_KEY, store);
+  return item;
+}
+async function adminClientReviews(env, request) {
+  if (!isAdminKeyReq(request, env)) return json({ error: "unauthorized" }, 401);
+  const store = await loadObjKey(env, CLIENT_REVIEW_KEY);
+  const items = Object.values(store).sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0)).slice(0, 200);
+  const summary = { pending: items.filter((x) => x.status === "pending").length, confirmed: items.filter((x) => x.status === "confirmed").length, ignored: items.filter((x) => x.status === "ignored").length };
+  return json({ ok: true, items, summary });
+}
+async function adminClientReviewDecide(env, request) {
+  if (!isAdminKeyReq(request, env)) return json({ error: "unauthorized" }, 401);
+  let b = {}; try { b = await request.json(); } catch (e) { return json({ ok: false, error: "请求体非法" }, 400); }
+  const id = String(b.id || "").trim(), action = String(b.action || "").trim();
+  if (!id || (action !== "confirm" && action !== "ignore")) return json({ ok: false, error: "参数非法" }, 400);
+  const store = await loadObjKey(env, CLIENT_REVIEW_KEY);
+  const item = store[id];
+  if (!item) return json({ ok: false, error: "审核单不存在" }, 404);
+  if (item.status !== "pending") return json({ ok: false, error: "该审核单已处理" }, 400);
+  const now = Date.now(); let banId = "";
+  const names = (item.processes || []).map((p) => p.name).filter(Boolean);
+  if (action === "confirm") {
+    try {
+      const why = "客户端上报外挂进程审核成立：" + (names.slice(0, 3).join("、") || "可疑进程") + (b.note ? " · " + String(b.note).slice(0, 80) : "");
+      const cRes = await createBan(env, { name: item.player, reason: why, durationMinutes: 0, by: "管理员审核", banMachine: true, machineCode: item.machineCode }, "管理员审核");
+      try { const cj = await cRes.json(); banId = String((cj && cj.id) || ""); } catch (eId) { }
+    } catch (eBan) { }
+    // 审核成立才把进程 sha256 写入外挂特征码库（跨账号/设备命中即云拉黑）
+    try {
+      const sigs = await loadObjKey(env, CHEATSIG_KEY);
+      for (const p of (item.processes || [])) {
+        const sha = String((p && p.sha256) || "").trim().toLowerCase();
+        if (!/^[a-f0-9]{16,64}$/.test(sha)) continue;
+        const nm = String((p && p.name) || "").trim().slice(0, 64);
+        if (sigs[sha]) { sigs[sha].lastAt = now; sigs[sha].count = (Number(sigs[sha].count) || 1) + 1; }
+        else sigs[sha] = { name: nm, names: nm ? [nm] : [], firstAt: now, lastAt: now, count: 1 };
+      }
+      await saveObjKey(env, CHEATSIG_KEY, sigs);
+    } catch (eSig) { }
+    item.status = "confirmed"; item.banId = banId; item.decision = "confirm";
+  } else {
+    try { await addIgnoredProcNames(env, names); } catch (eIg) { }
+    item.status = "ignored"; item.decision = "ignore";
+  }
+  item.decidedAt = now; item.decidedBy = "管理员"; item.note = String(b.note || "").slice(0, 120);
+  store[id] = item; await saveObjKey(env, CLIENT_REVIEW_KEY, store);
+  return json({ ok: true, id, status: item.status, banId: banId || undefined, sigsAdded: action === "confirm" ? (item.processes || []).length : 0 });
+}
+
 async function adminCheatSigRemove(env, request) {
   if (!isAdminKeyReq(request, env)) return json({ error: "unauthorized" }, 401);
   let b = {}; try { b = await request.json(); } catch (e) { return json({ ok: false, error: "请求体非法" }, 400); }
@@ -1860,21 +1916,39 @@ async function clientHeartbeat(env, request) {
   ]);
   // 只看「客户端自己上报的」规则（b.rules 原始名单），不含 BDS 二次背书合并进来的服务端规则
   const reportedRules = (Array.isArray(b.rules) ? b.rules : []).map((r) => String(r || "").trim()).filter((r) => CLIENT_RULE_WEIGHTS.has(r));
-  // 若客户端上报的违规进程全是合法叠层/OEM 软件（如 Omen Command Center），它触发的 desk.tool 不算外挂（旧客户端兜底）
-  const rawProcs = Array.isArray(b.cheatProcesses) ? b.cheatProcesses.filter((p) => p && p.name) : [];
-  const benignOnlyProcs = rawProcs.length > 0 && rawProcs.every((p) => isBenignProcName(p.name));
-  const cloudHits = reportedRules.filter((r) => !CLIENT_NOT_CHEAT_RULES.has(r) && !(benignOnlyProcs && r === "desk.tool"));
-  // 违规修改 Minecraft 的进程：直接算外挂作弊，并把进程（sha256 特征码）拉黑进外挂特征码库
-  let sigHits = [];
-  try { sigHits = await processCheatProcs(env, b.cheatProcesses, now); } catch (eSig) { }
+  // 违规修改 Minecraft 的进程 / 句柄类 desk.tool：误报风险高 → 不自动封禁，必须上传管理员审核（/api/admin/client-reviews）
+  const rawProcsAll = Array.isArray(b.cheatProcesses) ? b.cheatProcesses.filter((p) => p && (p.name || p.sha256)).slice(0, 12) : [];
+  let sigHits = [];        // 已由管理员确认过的外挂进程特征码（命中即云拉黑）
+  try {
+    if (rawProcsAll.length) {
+      const sigs = await loadObjKey(env, CHEATSIG_KEY);
+      const ignored = await loadObjKey(env, "ignoredProcs");
+      const known = [], unknown = [];
+      for (const p of rawProcsAll) {
+        const pname = String(p.name || "").trim().slice(0, 64);
+        const sha = String(p.sha256 || "").trim().toLowerCase();
+        if (/^[a-f0-9]{16,64}$/.test(sha) && sigs[sha]) { known.push((sigs[sha] && sigs[sha].name) || pname || sha.slice(0, 12)); continue; }
+        if (pname && ignored[pname.toLowerCase()]) continue; // 管理员已忽略的合法进程不再重复审核
+        if (pname || sha) unknown.push({ name: pname, sha256: sha });
+      }
+      sigHits = known;
+      if (!known.length && unknown.length) {
+        try { await upsertClientReview(env, d, unknown, reportedRules.filter((r) => r === "desk.tool" || r.startsWith("mem.")), now); } catch (eCr) { }
+      }
+    }
+  } catch (eSig) { }
+  // 句柄类 desk.tool（伴随 cheatProcesses 上报）一律走管理员审核，不参与自动云拉黑
+  const cloudHits = reportedRules.filter((r) => !CLIENT_NOT_CHEAT_RULES.has(r) && !(rawProcsAll.length > 0 && r === "desk.tool"));
   // 系统认为有问题的玩家自动进入巡查队列（system 权重 10）
   try {
-    const patrolRules = benignOnlyProcs ? reportedRules.filter((r) => r !== "desk.tool") : reportedRules;
-    if (patrolRules.length || sigHits.length || (!benignOnlyProcs && d.score >= 15)) {
-      const why = "系统检测: " + [...patrolRules, ...sigHits].slice(0, 6).join(", ") + (d.score && !benignOnlyProcs ? " (score=" + d.score + ")" : "");
+    const patrolRules = rawProcsAll.length > 0 ? reportedRules.filter((r) => r !== "desk.tool") : reportedRules;
+    const onlyHandleDetection = rawProcsAll.length > 0 && patrolRules.length === 0 && sigHits.length === 0;
+    if (patrolRules.length || sigHits.length || (!onlyHandleDetection && d.score >= 15)) {
+      const why = "系统检测: " + [...patrolRules, ...sigHits].slice(0, 6).join(", ") + (d.score && patrolRules.length ? " (score=" + d.score + ")" : "");
       await patrolUpsert(env, d.name, "system", "系统", why);
     }
   } catch (ePat) { }
+
   let cloudBanId = "";
   if (cloudHits.length > 0 || sigHits.length > 0) {
     try {

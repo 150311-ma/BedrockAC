@@ -3890,7 +3890,7 @@ async function loadPatrol() {
     }
     const items = j.items || [];
     if (empty) { empty.style.display = items.length ? 'none' : ''; empty.textContent = '暂无巡查对象'; }
-    if (AKEY) { try { loadPatrolReviews(); } catch (eR2) { } }
+    if (AKEY) { try { loadPatrolReviews(); loadClientReviews(); } catch (eR2) { } }
     for (const e of items) {
       const tr = document.createElement('tr');
       const tdN = document.createElement('td'); tdN.textContent = e.name || ''; tr.appendChild(tdN);
@@ -4114,6 +4114,50 @@ function ptBlobToBase64(blob) {
     fr.readAsDataURL(blob);
   });
 }
+async function loadClientReviews() {
+  const tb = $('ptCrRows'); if (!tb || !AKEY) return;
+  const empty = $('ptCrEmpty');
+  try {
+    const res = await ptFetch('/api/admin/client-reviews', { headers: ptHeaders() });
+    const j = res.j || {};
+    if (!res.r.ok || j.ok === false) { if (empty) { empty.style.display = ''; empty.textContent = '加载失败：' + (j.error || res.r.status); } return; }
+    const items = j.items || [];
+    tb.innerHTML = '';
+    if (empty) { empty.style.display = items.length ? 'none' : ''; empty.textContent = '暂无待审核的客户端上报'; }
+    items.slice(0, 100).forEach((it) => {
+      const tr = document.createElement('tr');
+      const td1 = document.createElement('td'); td1.className = 'nowrap'; td1.textContent = new Date(it.createdAt || it.updatedAt || 0).toLocaleString('zh-CN', { hour12: false }); tr.appendChild(td1);
+      const td2 = document.createElement('td');
+      td2.textContent = (it.player || '') + '\n' + String(it.machineCode || '').slice(0, 12) + '… · ' + (it.platform || '') + ' ' + (it.version || '');
+      td2.style.whiteSpace = 'pre-wrap'; tr.appendChild(td2);
+      const td3 = document.createElement('td'); td3.className = 'ap-text'; td3.style.whiteSpace = 'pre-wrap';
+      const lines = [];
+      if (it.rules && it.rules.length) lines.push('规则: ' + it.rules.join(', '));
+      (it.processes || []).forEach((p) => lines.push('进程: ' + (p.name || '?') + ' · sha256 ' + String(p.sha256 || '').slice(0, 16) + '…' + (p.sha256 ? ' (' + p.sha256 + ')' : '')));
+      lines.push('上报次数: ' + (it.count || 1));
+      td3.textContent = lines.join('\n'); tr.appendChild(td3);
+      const td4 = document.createElement('td'); td4.className = 'nowrap';
+      td4.textContent = it.status === 'confirmed' ? '确认外挂' : (it.status === 'ignored' ? '已忽略（误报）' : '待审核'); tr.appendChild(td4);
+      const td5 = document.createElement('td'); td5.className = 'nowrap';
+      if (it.status === 'pending') {
+        const mk = (label, cls, fn2) => { const b = document.createElement('button'); b.className = 'btn ' + cls + ' appeal-btn'; b.textContent = label; b.style.margin = '0 4px 4px 0'; b.onclick = fn2; return b; };
+        td5.appendChild(mk('确认外挂（封禁+拉黑特征码）', 'btn-danger', () => decideClientReview(it.id, 'confirm')));
+        td5.appendChild(mk('忽略（误报）', 'btn-default', () => decideClientReview(it.id, 'ignore')));
+      } else td5.textContent = '已处理';
+      tr.appendChild(td5);
+      tb.appendChild(tr);
+    });
+  } catch (e) { if (empty) { empty.style.display = ''; empty.textContent = '加载失败：' + e.message; } }
+}
+async function decideClientReview(id, action) {
+  if (!confirm(action === 'confirm' ? '确认该进程为外挂？将永久封禁该玩家+机器码，并把进程 SHA-256 写入外挂特征码库。' : '标记为误报？将忽略该进程并加入白名单，后续不再送审。')) return;
+  try {
+    const j = await ptApi('/api/admin/client-reviews/decide', { method: 'POST', body: JSON.stringify({ id: id, action: action }) });
+    alert(action === 'confirm' ? ('审核成立：已封禁' + (j.banId ? '（' + j.banId + '）' : '') + '，已拉黑进程特征码 ' + (j.sigsAdded || 0) + ' 条') : '已标记为误报并忽略该进程（后续不再送审）');
+    loadClientReviews(); loadPatrol();
+    if (typeof loadList === 'function') loadList();
+  } catch (e) { alert(e.message); }
+}
 async function loadPatrolReviews() {
   const tb = $('ptReviewRows'); if (!tb) return;
   if (!AKEY) return;
@@ -4197,6 +4241,7 @@ if ($('ptLoginBtn')) {
   if ($('ptLiveCheat')) $('ptLiveCheat').onclick = () => { if (PT_LIVE.player) ptVerdict(PT_LIVE.player, 'cheat', $('ptLiveType')); };
   if ($('ptLiveClean')) $('ptLiveClean').onclick = () => { if (PT_LIVE.player) ptVerdict(PT_LIVE.player, 'clean', ''); };
   if ($('ptReviewRefresh')) $('ptReviewRefresh').onclick = () => loadPatrolReviews();
+  if ($('ptCrRefresh')) $('ptCrRefresh').onclick = () => loadClientReviews();
   if ($('ptRvClose')) $('ptRvClose').onclick = () => $('ptReviewModal').classList.add('hide');
   if ($('ptRvWatched')) $('ptRvWatched').onchange = () => { if (PT_RV.videoOk) ptSyncReviewButtons(); };
   if ($('ptRvUphold')) $('ptRvUphold').onclick = () => decidePatrolReview('uphold');
